@@ -1,0 +1,126 @@
+@inject IIncidentTaskService TaskService
+@inject IncidentHubClient Hub
+@inject ToastState Toasts
+@implements IDisposable
+@using RealtimeOps.Application.Tasks
+@using RealtimeOps.Domain.Enums
+
+<div class="card">
+    <div class="task-board-header">
+        <h3>Task board</h3>
+        <button class="btn btn-secondary" @onclick="() => _showCreate = true">+ New task</button>
+    </div>
+
+    @if (_showCreate)
+    {
+        <div class="modal-backdrop" @onclick="() => _showCreate = false">
+            <div class="modal-panel" @onclick:stopPropagation="true">
+                <h3>New task</h3>
+                <div class="form-field"><label>Title</label><input @bind="_newTitle" /></div>
+                <div class="form-field">
+                    <label>Priority</label>
+                    <select @bind="_newPriority">
+                        @foreach (var p in Enum.GetValues<IncidentTaskPriority>())
+                        {
+                            <option value="@p">@p</option>
+                        }
+                    </select>
+                </div>
+                <div class="modal-actions">
+                    <button class="btn btn-secondary" @onclick="() => _showCreate = false">Cancel</button>
+                    <button class="btn btn-primary" @onclick="CreateTaskAsync">Create</button>
+                </div>
+            </div>
+        </div>
+    }
+
+    <div class="task-columns">
+        @foreach (var status in new[] { IncidentTaskStatus.Open, IncidentTaskStatus.InProgress, IncidentTaskStatus.Blocked, IncidentTaskStatus.Completed })
+        {
+            <div class="task-column">
+                <h4>@status (@_tasks.Count(t => t.Status == status))</h4>
+                @foreach (var task in _tasks.Where(t => t.Status == status))
+                {
+                    <div class="task-card">
+                        <strong>@task.Title</strong>
+                        <span class="badge badge-muted">@task.Priority</span>
+                        <div class="task-actions">
+                            @foreach (var next in NextStatuses(task.Status))
+                            {
+                                <button class="btn btn-secondary btn-sm" @onclick="() => AdvanceAsync(task, next)">@next</button>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Guid IncidentId { get; set; }
+    [Parameter, EditorRequired] public Guid CurrentUserId { get; set; }
+
+    private List<IncidentTaskDto> _tasks = new();
+    private bool _showCreate;
+    private string _newTitle = string.Empty;
+    private IncidentTaskPriority _newPriority = IncidentTaskPriority.Medium;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        Hub.EventReceived += OnHubEventAsync;
+    }
+
+    private async Task LoadAsync()
+    {
+        var result = await TaskService.GetForIncidentAsync(IncidentId, CurrentUserId, new(null, null, null), CancellationToken.None);
+        if (result.IsSuccess) _tasks = result.Value.ToList();
+    }
+
+    private async Task CreateTaskAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newTitle)) return;
+        var result = await TaskService.CreateAsync(IncidentId, CurrentUserId, new CreateIncidentTaskRequest(_newTitle, null, _newPriority, null, null), CancellationToken.None);
+        _showCreate = false;
+        _newTitle = string.Empty;
+        if (result.IsSuccess) _tasks.Add(result.Value);
+    }
+
+    private async Task AdvanceAsync(IncidentTaskDto task, IncidentTaskStatus next)
+    {
+        string? reason = null;
+        if (next is IncidentTaskStatus.Blocked or IncidentTaskStatus.Cancelled)
+            reason = "Updated from the incident command center.";
+
+        var result = await TaskService.ChangeStatusAsync(task.Id, CurrentUserId, new ChangeTaskStatusRequest(next, reason, task.Version), CancellationToken.None);
+        if (result.IsSuccess)
+        {
+            var index = _tasks.FindIndex(t => t.Id == task.Id);
+            if (index >= 0) _tasks[index] = result.Value;
+        }
+        else
+        {
+            Toasts.Show(ToastLevel.Error, result.Error!.Message);
+        }
+    }
+
+    private static IEnumerable<IncidentTaskStatus> NextStatuses(IncidentTaskStatus current) => current switch
+    {
+        IncidentTaskStatus.Open => new[] { IncidentTaskStatus.InProgress, IncidentTaskStatus.Blocked },
+        IncidentTaskStatus.InProgress => new[] { IncidentTaskStatus.Completed, IncidentTaskStatus.Blocked },
+        IncidentTaskStatus.Blocked => new[] { IncidentTaskStatus.InProgress },
+        _ => Array.Empty<IncidentTaskStatus>()
+    };
+
+    private Task OnHubEventAsync(string eventName, object payload) => InvokeAsync(async () =>
+    {
+        if (eventName is "TaskCreated" or "TaskUpdated" or "TaskCompleted")
+        {
+            await LoadAsync();
+            StateHasChanged();
+        }
+    });
+
+    public void Dispose() => Hub.EventReceived -= OnHubEventAsync;
+}

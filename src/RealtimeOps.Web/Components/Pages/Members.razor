@@ -1,0 +1,81 @@
+@page "/members"
+@inherits WorkspacePageBase
+@inject IWorkspaceService WorkspaceService
+@using RealtimeOps.Application.Workspaces
+@using RealtimeOps.Domain.Enums
+
+<div class="page-header">
+    <h1>Members</h1>
+    <button class="btn btn-primary" @onclick="() => _showInvite = true">+ Invite member</button>
+</div>
+
+@if (_showInvite)
+{
+    <div class="modal-backdrop" @onclick="() => _showInvite = false">
+        <div class="modal-panel" @onclick:stopPropagation="true">
+            <h3>Invite member</h3>
+            <div class="form-field"><label>Email</label><input @bind="_inviteEmail" /></div>
+            <div class="form-field">
+                <label>Role</label>
+                <select @bind="_inviteRole">
+                    @foreach (var role in Enum.GetValues<WorkspaceRole>())
+                    {
+                        <option value="@role">@role</option>
+                    }
+                </select>
+            </div>
+            <div class="modal-actions">
+                <button class="btn btn-secondary" @onclick="() => _showInvite = false">Cancel</button>
+                <button class="btn btn-primary" @onclick="InviteAsync">Send invite</button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (IsInitializing)
+{
+    <div class="card skeleton" style="height:180px"></div>
+}
+else
+{
+    <table class="data-table">
+        <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th></tr></thead>
+        <tbody>
+            @foreach (var member in _members)
+            {
+                <tr>
+                    <td>@member.DisplayName</td>
+                    <td>@member.Email</td>
+                    <td><span class="badge badge-muted">@member.Role</span></td>
+                    <td>@(member.IsActive ? "Active" : "Removed")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private List<WorkspaceMemberDto> _members = new();
+    private bool _showInvite;
+    private string _inviteEmail = string.Empty;
+    private WorkspaceRole _inviteRole = WorkspaceRole.Responder;
+
+    protected override async Task OnWorkspaceReadyAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        if (WorkspaceId == Guid.Empty) return;
+        var result = await WorkspaceService.GetMembersAsync(WorkspaceId, CurrentUserId, CancellationToken.None);
+        if (result.IsSuccess) _members = result.Value.ToList();
+    }
+
+    private async Task InviteAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_inviteEmail)) return;
+        var result = await WorkspaceService.InviteMemberAsync(WorkspaceId, CurrentUserId, new InviteMemberRequest(_inviteEmail, _inviteRole), CancellationToken.None);
+        _showInvite = false;
+        if (result.IsSuccess) Toasts.Show(ToastLevel.Success, $"Invitation sent to {_inviteEmail}.");
+        else Toasts.Show(ToastLevel.Error, result.Error!.Message);
+        _inviteEmail = string.Empty;
+    }
+}

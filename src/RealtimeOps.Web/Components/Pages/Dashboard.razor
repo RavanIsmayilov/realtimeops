@@ -1,0 +1,144 @@
+@page "/"
+@inherits WorkspacePageBase
+@inject IDashboardService DashboardService
+@using RealtimeOps.Application.Dashboard
+@using RealtimeOps.Domain.Enums
+
+<div class="page-header">
+    <h1>Dashboard</h1>
+    <select class="range-select" @bind="_preset" @bind:after="LoadAsync">
+        <option value="last24hours">Last 24 hours</option>
+        <option value="last7days">Last 7 days</option>
+        <option value="last30days">Last 30 days</option>
+    </select>
+</div>
+
+@if (IsInitializing || _loading)
+{
+    <div class="grid-cards">
+        @for (var i = 0; i < 4; i++)
+        {
+            <div class="card skeleton" style="height:100px"></div>
+        }
+    </div>
+}
+else if (_summary is null)
+{
+    <div class="empty-state">No data available yet. Create your first incident to populate the dashboard.</div>
+}
+else
+{
+    <div class="grid-cards">
+        <div class="card stat-card">
+            <span class="stat-label">Active incidents</span>
+            <span class="stat-value">@_summary.ActiveIncidentCount</span>
+        </div>
+        <div class="card stat-card">
+            <span class="stat-label">Open tasks</span>
+            <span class="stat-value">@_summary.OpenTaskCount</span>
+        </div>
+        <div class="card stat-card">
+            <span class="stat-label">Avg. acknowledgement</span>
+            <span class="stat-value">@FormatMinutes(_summary.AverageAcknowledgementMinutes)</span>
+        </div>
+        <div class="card stat-card">
+            <span class="stat-label">Avg. resolution</span>
+            <span class="stat-value">@FormatMinutes(_summary.AverageResolutionMinutes)</span>
+        </div>
+    </div>
+
+    <div class="grid-two">
+        <div class="card">
+            <h3>Incidents by severity</h3>
+            @if (_summary.IncidentsBySeverity.Count == 0)
+            {
+                <div class="empty-state">No incidents in this range.</div>
+            }
+            else
+            {
+                @foreach (var item in _summary.IncidentsBySeverity)
+                {
+                    <div class="bar-row">
+                        <span class="badge @SeverityBadgeClass(item.Severity)">@item.Severity</span>
+                        <div class="bar-track"><div class="bar-fill" style="width:@(BarWidth(item.Count))%"></div></div>
+                        <span>@item.Count</span>
+                    </div>
+                }
+            }
+        </div>
+
+        <div class="card">
+            <h3>Overdue tasks</h3>
+            @if (_summary.OverdueTasks.Count == 0)
+            {
+                <div class="empty-state">Nothing overdue right now.</div>
+            }
+            else
+            {
+                <ul class="simple-list">
+                    @foreach (var task in _summary.OverdueTasks)
+                    {
+                        <li>
+                            <a href="@($"incidents/{task.IncidentId}")">@task.Title</a>
+                            <span class="text-muted">due @task.DueAtUtc.ToLocalTime().ToString("MMM d, HH:mm")</span>
+                        </li>
+                    }
+                </ul>
+            }
+        </div>
+    </div>
+
+    <div class="card">
+        <h3>Recent timeline activity</h3>
+        @if (_summary.RecentTimelineActivity.Count == 0)
+        {
+            <div class="empty-state">No recent activity.</div>
+        }
+        else
+        {
+            <ul class="simple-list">
+                @foreach (var entry in _summary.RecentTimelineActivity)
+                {
+                    <li>
+                        <span class="text-muted">@entry.OccurredAtUtc.ToLocalTime().ToString("MMM d, HH:mm")</span>
+                        @entry.Summary
+                    </li>
+                }
+            </ul>
+        }
+    </div>
+}
+
+@code {
+    private string _preset = "last7days";
+    private DashboardSummaryDto? _summary;
+    private bool _loading;
+
+    protected override async Task OnWorkspaceReadyAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        if (WorkspaceId == Guid.Empty) return;
+        _loading = true;
+        var result = await DashboardService.GetSummaryAsync(WorkspaceId, CurrentUserId, new DashboardRangeRequest(_preset, null, null), CancellationToken.None);
+        if (result.IsSuccess) _summary = result.Value;
+        else Toasts.Show(ToastLevel.Error, result.Error!.Message);
+        _loading = false;
+    }
+
+    private static string FormatMinutes(double? minutes) => minutes is null ? "—" : $"{minutes:F0} min";
+
+    private int BarWidth(int count)
+    {
+        var max = _summary!.IncidentsBySeverity.Max(s => s.Count);
+        return max == 0 ? 0 : (int)(count * 100.0 / max);
+    }
+
+    private static string SeverityBadgeClass(IncidentSeverity severity) => severity switch
+    {
+        IncidentSeverity.SEV1 => "badge-sev1",
+        IncidentSeverity.SEV2 => "badge-sev2",
+        IncidentSeverity.SEV3 => "badge-sev3",
+        _ => "badge-sev4"
+    };
+}

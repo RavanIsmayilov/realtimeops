@@ -1,0 +1,36 @@
+## .NET
+bin/
+obj/
+*.user
+*.suo
+.vs/
+.vscode/
+.idea/
+
+## Environment / secrets
+.env
+appsettings.Development.json
+appsettings.Production.json
+appsettings.Local.json
+*.pfx
+keys/
+
+## OS
+.DS_Store
+Thumbs.db
+
+## Logs
+logs/
+*.log
+
+## Dev email output
+devmail/
+
+## Rider / VS
+*.dotCover
+*.userosscache
+*.sln.docstates
+
+## NuGet
+*.nupkg
+.nuget/

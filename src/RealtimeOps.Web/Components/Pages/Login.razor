@@ -1,0 +1,70 @@
+@page "/login"
+@layout Layout.AuthLayout
+@attribute [AllowAnonymous]
+@inject SignInManager<ApplicationUser> SignInManager
+@inject NavigationManager Navigation
+@using Microsoft.AspNetCore.Identity
+@using RealtimeOps.Infrastructure.Identity
+
+<div class="auth-card card">
+    <h1>Sign in</h1>
+    <p class="auth-subtitle">Coordinate incidents with your team in real time.</p>
+
+    <EditForm Model="_model" OnValidSubmit="HandleLogin">
+        <DataAnnotationsValidator />
+
+        <div class="form-field">
+            <label for="email">Email</label>
+            <InputText id="email" @bind-Value="_model.Email" />
+        </div>
+        <div class="form-field">
+            <label for="password">Password</label>
+            <InputText id="password" type="password" @bind-Value="_model.Password" />
+        </div>
+
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <p class="form-error">@_error</p>
+        }
+
+        <button type="submit" class="btn btn-primary" disabled="@_busy">Sign in</button>
+    </EditForm>
+
+    <p class="auth-footer">No account? <a href="/register">Create one</a></p>
+</div>
+
+@code {
+    [SupplyParameterFromQuery] public string? ReturnUrl { get; set; }
+
+    private readonly LoginModel _model = new();
+    private string? _error;
+    private bool _busy;
+
+    private async Task HandleLogin()
+    {
+        _busy = true;
+        _error = null;
+
+        var result = await SignInManager.PasswordSignInAsync(_model.Email, _model.Password, isPersistent: true, lockoutOnFailure: true);
+        _busy = false;
+
+        if (result.Succeeded)
+        {
+            Navigation.NavigateTo(string.IsNullOrEmpty(ReturnUrl) ? "/" : ReturnUrl, forceLoad: true);
+        }
+        else if (result.IsNotAllowed)
+        {
+            _error = "Please confirm your email before signing in.";
+        }
+        else
+        {
+            _error = "Invalid email or password.";
+        }
+    }
+
+    private class LoginModel
+    {
+        public string Email { get; set; } = string.Empty;
+        public string Password { get; set; } = string.Empty;
+    }
+}

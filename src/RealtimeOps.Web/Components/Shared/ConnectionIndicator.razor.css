@@ -1,0 +1,15 @@
+.connection-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.3rem 0.7rem;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    background: var(--color-warning-subtle);
+    color: var(--color-warning);
+}
+
+.connection-pill .icon {
+    width: 16px;
+    height: 16px;
+}

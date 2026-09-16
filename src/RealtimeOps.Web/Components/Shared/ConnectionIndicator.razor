@@ -1,0 +1,32 @@
+@inject IncidentHubClient Hub
+@implements IDisposable
+
+@if (!_connected)
+{
+    <span class="connection-pill offline" role="status">
+        <Icon Name="wifi-off" />
+        <span>Reconnecting&hellip;</span>
+    </span>
+}
+
+@code {
+    private bool _connected = true;
+    private Timer? _timer;
+
+    protected override void OnInitialized()
+    {
+        _timer = new Timer(_ => Poll(), null, TimeSpan.Zero, TimeSpan.FromSeconds(2));
+    }
+
+    private void Poll()
+    {
+        var isConnected = Hub.State == Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Connected;
+        if (isConnected != _connected)
+        {
+            _connected = isConnected;
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    public void Dispose() => _timer?.Dispose();
+}

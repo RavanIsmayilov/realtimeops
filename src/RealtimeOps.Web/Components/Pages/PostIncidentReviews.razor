@@ -1,0 +1,48 @@
+@page "/reviews"
+@inherits WorkspacePageBase
+@inject IIncidentService IncidentService
+@using RealtimeOps.Application.Incidents
+@using RealtimeOps.Domain.Enums
+
+<div class="page-header">
+    <h1>Post-incident reviews</h1>
+</div>
+
+@if (IsInitializing)
+{
+    <div class="card skeleton" style="height:180px"></div>
+}
+else if (_incidents.Count == 0)
+{
+    <div class="empty-state">No resolved or closed incidents yet.</div>
+}
+else
+{
+    <table class="data-table">
+        <thead><tr><th>Number</th><th>Title</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+            @foreach (var incident in _incidents)
+            {
+                <tr>
+                    <td>@incident.IncidentNumber</td>
+                    <td>@incident.Title</td>
+                    <td><span class="badge badge-muted">@incident.Status</span></td>
+                    <td><a class="btn btn-secondary btn-sm" href="@($"reviews/{incident.Id}")">Open review</a></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private List<IncidentSummaryDto> _incidents = new();
+
+    protected override async Task OnWorkspaceReadyAsync()
+    {
+        if (WorkspaceId == Guid.Empty) return;
+        var filter = new IncidentFilterRequest(null, null, null, null, false, 1, 100, "startedAt", true);
+        var result = await IncidentService.GetForWorkspaceAsync(WorkspaceId, CurrentUserId, filter, CancellationToken.None);
+        if (result.IsSuccess)
+            _incidents = result.Value.Items.Where(i => i.Status is IncidentStatus.Resolved or IncidentStatus.Closed).ToList();
+    }
+}

@@ -1,0 +1,67 @@
+@inherits LayoutComponentBase
+@inject ThemeState ThemeState
+@inject WorkspaceState WorkspaceState
+@inject IncidentHubClient Hub
+@inject ToastState Toasts
+@inject AuthenticationStateProvider AuthStateProvider
+@inject UserManager<ApplicationUser> UserManager
+@inject RealtimeOps.Application.Workspaces.IWorkspaceService WorkspaceService
+@using Microsoft.AspNetCore.Identity
+@using RealtimeOps.Infrastructure.Identity
+@implements IDisposable
+
+<div class="app-shell @(ThemeState.IsDark ? "theme-dark" : "theme-light")" data-theme="@(ThemeState.IsDark ? "dark" : "light")">
+    <NavMenu />
+    <div class="app-main @(ThemeState.SidebarCollapsed ? "sidebar-collapsed" : "")">
+        <TopBar />
+        <main class="app-content">
+            @Body
+        </main>
+    </div>
+    <ToastHost />
+</div>
+
+@code {
+    protected override void OnInitialized()
+    {
+        ThemeState.Changed += StateHasChanged;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var identityName = authState.User.Identity?.Name;
+        if (string.IsNullOrEmpty(identityName)) return;
+
+        var applicationUser = await UserManager.FindByNameAsync(identityName);
+        if (applicationUser is null) return;
+
+        var workspaces = await WorkspaceService.GetForUserAsync(applicationUser.Id, CancellationToken.None);
+        if (workspaces.IsSuccess) WorkspaceState.SetAvailable(workspaces.Value);
+
+        try
+        {
+            await Hub.ConnectAsync(applicationUser);
+            Hub.Reconnected += async () =>
+            {
+                if (WorkspaceState.Current is not null) await Hub.JoinWorkspaceAsync(WorkspaceState.Current.Id);
+            };
+            Hub.ConnectionLost += () =>
+            {
+                Toasts.Show(ToastLevel.Warning, "Real-time connection lost. Reconnecting...");
+                return Task.CompletedTask;
+            };
+
+            if (WorkspaceState.Current is not null) await Hub.JoinWorkspaceAsync(WorkspaceState.Current.Id);
+        }
+        catch
+        {
+            Toasts.Show(ToastLevel.Warning, "Could not establish a real-time connection to the API.");
+        }
+    }
+
+    public void Dispose()
+    {
+        ThemeState.Changed -= StateHasChanged;
+    }
+}

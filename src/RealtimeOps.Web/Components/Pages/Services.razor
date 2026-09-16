@@ -1,0 +1,85 @@
+@page "/services"
+@inherits WorkspacePageBase
+@inject IServiceCatalogService ServiceCatalogService
+@using RealtimeOps.Application.Services
+@using RealtimeOps.Domain.Enums
+
+<div class="page-header">
+    <h1>Services</h1>
+    <button class="btn btn-primary" @onclick="() => _showCreate = true">+ New service</button>
+</div>
+
+@if (_showCreate)
+{
+    <div class="modal-backdrop" @onclick="() => _showCreate = false">
+        <div class="modal-panel" @onclick:stopPropagation="true">
+            <h3>New service</h3>
+            <div class="form-field"><label>Name</label><input @bind="_newName" /></div>
+            <div class="form-field">
+                <label>Criticality</label>
+                <select @bind="_newCriticality">
+                    @foreach (var c in Enum.GetValues<ServiceCriticality>())
+                    {
+                        <option value="@c">@c</option>
+                    }
+                </select>
+            </div>
+            <div class="modal-actions">
+                <button class="btn btn-secondary" @onclick="() => _showCreate = false">Cancel</button>
+                <button class="btn btn-primary" @onclick="CreateAsync">Create</button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (IsInitializing)
+{
+    <div class="card skeleton" style="height:180px"></div>
+}
+else if (_services.Count == 0)
+{
+    <div class="empty-state">No services registered yet.</div>
+}
+else
+{
+    <table class="data-table">
+        <thead><tr><th>Name</th><th>Criticality</th><th>Repository</th><th>Status</th></tr></thead>
+        <tbody>
+            @foreach (var service in _services)
+            {
+                <tr>
+                    <td>@service.Name</td>
+                    <td><span class="badge badge-muted">@service.Criticality</span></td>
+                    <td>@(service.RepositoryUrl ?? "—")</td>
+                    <td>@(service.IsActive ? "Active" : "Inactive")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private List<ServiceDto> _services = new();
+    private bool _showCreate;
+    private string _newName = string.Empty;
+    private ServiceCriticality _newCriticality = ServiceCriticality.Medium;
+
+    protected override async Task OnWorkspaceReadyAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        if (WorkspaceId == Guid.Empty) return;
+        var result = await ServiceCatalogService.GetAllAsync(WorkspaceId, CurrentUserId, CancellationToken.None);
+        if (result.IsSuccess) _services = result.Value.ToList();
+    }
+
+    private async Task CreateAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newName)) return;
+        var result = await ServiceCatalogService.CreateAsync(WorkspaceId, CurrentUserId,
+            new CreateServiceRequest(_newName, null, null, _newCriticality, null, null, null), CancellationToken.None);
+        _showCreate = false;
+        _newName = string.Empty;
+        if (result.IsSuccess) _services.Add(result.Value);
+    }
+}

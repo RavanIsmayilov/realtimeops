@@ -1,0 +1,35 @@
+@inject ToastState ToastState
+@implements IDisposable
+
+<div class="toast-host" aria-live="polite">
+    @foreach (var toast in ToastState.Messages)
+    {
+        <div class="toast toast-@toast.Level.ToString().ToLowerInvariant()">
+            <Icon Name="@IconFor(toast.Level)" />
+            <span class="toast-text">@toast.Text</span>
+            <button class="toast-dismiss" @onclick="() => ToastState.Dismiss(toast.Id)" aria-label="Dismiss notification">
+                <Icon Name="close" />
+            </button>
+        </div>
+    }
+</div>
+
+@code {
+    protected override void OnInitialized()
+    {
+        ToastState.Changed += StateHasChanged;
+    }
+
+    private static string IconFor(ToastLevel level) => level switch
+    {
+        ToastLevel.Success => "check",
+        ToastLevel.Warning => "warning",
+        ToastLevel.Error => "warning",
+        _ => "info"
+    };
+
+    public void Dispose()
+    {
+        ToastState.Changed -= StateHasChanged;
+    }
+}

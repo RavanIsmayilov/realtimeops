@@ -1,0 +1,83 @@
+@page "/runbooks"
+@inherits WorkspacePageBase
+@inject IRunbookService RunbookService
+@using RealtimeOps.Application.Runbooks
+
+<div class="page-header">
+    <h1>Runbooks</h1>
+    <button class="btn btn-primary" @onclick="() => _showCreate = true">+ New runbook</button>
+</div>
+
+@if (_showCreate)
+{
+    <div class="modal-backdrop" @onclick="() => _showCreate = false">
+        <div class="modal-panel" @onclick:stopPropagation="true">
+            <h3>New runbook</h3>
+            <div class="form-field"><label>Name</label><input @bind="_newName" /></div>
+            <div class="form-field"><label>Description</label><textarea @bind="_newDescription" rows="2"></textarea></div>
+            <div class="modal-actions">
+                <button class="btn btn-secondary" @onclick="() => _showCreate = false">Cancel</button>
+                <button class="btn btn-primary" @onclick="CreateAsync">Create</button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (IsInitializing)
+{
+    <div class="card skeleton" style="height:180px"></div>
+}
+else if (_runbooks.Count == 0)
+{
+    <div class="empty-state">No runbooks yet. Create one to standardize incident response.</div>
+}
+else
+{
+    <div class="grid-two">
+        @foreach (var runbook in _runbooks)
+        {
+            <div class="card">
+                <h3>@runbook.Name <span class="text-muted">v@runbook.VersionNumber</span></h3>
+                <p class="text-muted">@runbook.Description</p>
+                <ol>
+                    @foreach (var step in runbook.Steps)
+                    {
+                        <li>@step.Title @(step.IsRequired ? "" : "(optional)")</li>
+                    }
+                </ol>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private List<RunbookDto> _runbooks = new();
+    private bool _showCreate;
+    private string _newName = string.Empty;
+    private string _newDescription = string.Empty;
+
+    protected override async Task OnWorkspaceReadyAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        if (WorkspaceId == Guid.Empty) return;
+        var result = await RunbookService.GetAllAsync(WorkspaceId, CurrentUserId, CancellationToken.None);
+        if (result.IsSuccess) _runbooks = result.Value.ToList();
+    }
+
+    private async Task CreateAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newName)) return;
+        var steps = new List<CreateRunbookStepRequest>
+        {
+            new("Confirm scope", "Confirm which systems and users are affected.", true, "Responder", 1),
+            new("Mitigate", "Apply the mitigation appropriate for this scenario.", true, "IncidentCommander", 2),
+            new("Verify", "Confirm the mitigation resolved the issue.", true, "TechnicalLead", 3)
+        };
+
+        var result = await RunbookService.CreateAsync(WorkspaceId, CurrentUserId, new CreateRunbookRequest(_newName, _newDescription, null, steps), CancellationToken.None);
+        _showCreate = false;
+        _newName = string.Empty;
+        if (result.IsSuccess) _runbooks.Add(result.Value);
+    }
+}

@@ -1,0 +1,23 @@
+{
+  "name": "Critical Incident Escalation",
+  "description": "Escalates unacknowledged SEV1/SEV2 incidents.",
+  "appliesToSeverity": null,
+  "levels": [
+    {
+      "order": 1,
+      "delayMinutes": 5,
+      "targetTeamId": null,
+      "targetRoles": [ "IncidentCommander" ],
+      "notificationChannelIds": [],
+      "repeatPolicy": "None"
+    },
+    {
+      "order": 2,
+      "delayMinutes": 15,
+      "targetTeamId": null,
+      "targetRoles": [ "Administrator", "Owner" ],
+      "notificationChannelIds": [],
+      "repeatPolicy": "RepeatUntilAcknowledged"
+    }
+  ]
+}

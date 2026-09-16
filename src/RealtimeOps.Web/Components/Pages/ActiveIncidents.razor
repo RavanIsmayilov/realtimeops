@@ -1,0 +1,65 @@
+@page "/incidents/active"
+@inherits WorkspacePageBase
+@inject IIncidentService IncidentService
+@using RealtimeOps.Application.Incidents
+@using RealtimeOps.Domain.Enums
+
+<div class="page-header">
+    <h1>Active incidents</h1>
+    <a class="btn btn-primary" href="/incidents/new"><Icon Name="plus" /> Create incident</a>
+</div>
+
+@if (IsInitializing || _loading)
+{
+    <div class="card skeleton" style="height:220px"></div>
+}
+else if (_incidents.Count == 0)
+{
+    <div class="empty-state">No active incidents. Everything is calm.</div>
+}
+else
+{
+    <table class="data-table">
+        <thead>
+            <tr><th>Number</th><th>Title</th><th>Severity</th><th>Status</th><th>Commander</th><th>Started</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var incident in _incidents)
+            {
+                <tr>
+                    <td><a href="@($"incidents/{incident.Id}")">@incident.IncidentNumber</a></td>
+                    <td>@incident.Title</td>
+                    <td><span class="badge @SeverityBadge(incident.Severity)">@incident.Severity</span></td>
+                    <td><span class="badge badge-muted">@incident.Status</span></td>
+                    <td>@(incident.IncidentCommanderUserId is null ? "Unassigned" : "Assigned")</td>
+                    <td>@incident.StartedAtUtc.ToLocalTime().ToString("MMM d, HH:mm")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private List<IncidentSummaryDto> _incidents = new();
+    private bool _loading;
+
+    protected override async Task OnWorkspaceReadyAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        if (WorkspaceId == Guid.Empty) return;
+        _loading = true;
+        var filter = new IncidentFilterRequest(null, null, null, null, true, 1, 100, "startedAt", true);
+        var result = await IncidentService.GetForWorkspaceAsync(WorkspaceId, CurrentUserId, filter, CancellationToken.None);
+        if (result.IsSuccess) _incidents = result.Value.Items.ToList();
+        _loading = false;
+    }
+
+    private static string SeverityBadge(IncidentSeverity severity) => severity switch
+    {
+        IncidentSeverity.SEV1 => "badge-sev1",
+        IncidentSeverity.SEV2 => "badge-sev2",
+        IncidentSeverity.SEV3 => "badge-sev3",
+        _ => "badge-sev4"
+    };
+}

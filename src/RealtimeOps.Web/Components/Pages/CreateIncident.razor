@@ -1,0 +1,117 @@
+@page "/incidents/new"
+@inherits WorkspacePageBase
+@inject IIncidentService IncidentService
+@inject IServiceCatalogService ServiceCatalogService
+@inject NavigationManager Navigation
+@using RealtimeOps.Application.Incidents
+@using RealtimeOps.Application.Services
+@using RealtimeOps.Domain.Enums
+
+<div class="page-header">
+    <h1>Create incident</h1>
+</div>
+
+<div class="card" style="max-width:640px">
+    <EditForm Model="_model" OnValidSubmit="HandleSubmit">
+        <DataAnnotationsValidator />
+
+        <div class="form-field">
+            <label for="title">Title</label>
+            <InputText id="title" @bind-Value="_model.Title" />
+        </div>
+
+        <div class="form-field">
+            <label for="description">Description</label>
+            <InputTextArea id="description" rows="4" @bind-Value="_model.Description" />
+        </div>
+
+        <div class="form-field">
+            <label for="severity">Severity</label>
+            <InputSelect id="severity" @bind-Value="_model.Severity">
+                @foreach (var severity in Enum.GetValues<IncidentSeverity>())
+                {
+                    <option value="@severity">@severity</option>
+                }
+            </InputSelect>
+        </div>
+
+        <div class="form-field">
+            <label for="detection">Detection source</label>
+            <InputText id="detection" @bind-Value="_model.DetectionSource" />
+        </div>
+
+        <div class="form-field">
+            <label>Affected services</label>
+            @foreach (var service in _services)
+            {
+                <label class="checkbox-row">
+                    <input type="checkbox" checked="@_model.AffectedServiceIds.Contains(service.Id)"
+                           @onchange="e => ToggleService(service.Id, (bool)e.Value!)" />
+                    @service.Name
+                </label>
+            }
+        </div>
+
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <p class="form-error">@_error</p>
+        }
+
+        <button type="submit" class="btn btn-primary" disabled="@_busy">Create incident</button>
+    </EditForm>
+</div>
+
+@code {
+    private readonly FormModel _model = new();
+    private List<ServiceDto> _services = new();
+    private string? _error;
+    private bool _busy;
+
+    protected override async Task OnWorkspaceReadyAsync()
+    {
+        if (WorkspaceId == Guid.Empty) return;
+        var result = await ServiceCatalogService.GetAllAsync(WorkspaceId, CurrentUserId, CancellationToken.None);
+        if (result.IsSuccess) _services = result.Value.Where(s => s.IsActive).ToList();
+    }
+
+    private void ToggleService(Guid serviceId, bool isChecked)
+    {
+        if (isChecked) _model.AffectedServiceIds.Add(serviceId);
+        else _model.AffectedServiceIds.Remove(serviceId);
+    }
+
+    private async Task HandleSubmit()
+    {
+        _busy = true;
+        _error = null;
+
+        var request = new CreateIncidentRequest(_model.Title, _model.Description, _model.Severity,
+            string.IsNullOrWhiteSpace(_model.DetectionSource) ? null : _model.DetectionSource, _model.AffectedServiceIds, null);
+
+        var result = await IncidentService.CreateAsync(WorkspaceId, CurrentUserId, request, CancellationToken.None);
+        _busy = false;
+
+        if (result.IsSuccess)
+        {
+            Toasts.Show(ToastLevel.Success, $"Incident {result.Value.IncidentNumber} created.");
+            Navigation.NavigateTo($"/incidents/{result.Value.Id}");
+        }
+        else
+        {
+            _error = result.Error!.Message;
+        }
+    }
+
+    private class FormModel
+    {
+        [System.ComponentModel.DataAnnotations.Required, System.ComponentModel.DataAnnotations.MaxLength(200)]
+        public string Title { get; set; } = string.Empty;
+
+        [System.ComponentModel.DataAnnotations.Required]
+        public string Description { get; set; } = string.Empty;
+
+        public IncidentSeverity Severity { get; set; } = IncidentSeverity.SEV3;
+        public string? DetectionSource { get; set; }
+        public List<Guid> AffectedServiceIds { get; set; } = new();
+    }
+}

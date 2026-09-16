@@ -1,0 +1,45 @@
+@page "/notifications"
+@inherits WorkspacePageBase
+@inject INotificationQueryService NotificationQueryService
+@using RealtimeOps.Application.Notifications
+
+<div class="page-header">
+    <h1>Notifications</h1>
+</div>
+
+@if (IsInitializing)
+{
+    <div class="card skeleton" style="height:180px"></div>
+}
+else if (_deliveries.Count == 0)
+{
+    <div class="empty-state">No notifications yet.</div>
+}
+else
+{
+    <table class="data-table">
+        <thead><tr><th>Event</th><th>Status</th><th>Attempts</th><th>Created</th></tr></thead>
+        <tbody>
+            @foreach (var d in _deliveries)
+            {
+                <tr>
+                    <td>@d.EventType</td>
+                    <td><span class="badge badge-muted">@d.Status</span></td>
+                    <td>@d.AttemptCount</td>
+                    <td>@d.CreatedAtUtc.ToLocalTime().ToString("MMM d, HH:mm")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private List<NotificationDeliveryDto> _deliveries = new();
+
+    protected override async Task OnWorkspaceReadyAsync()
+    {
+        if (WorkspaceId == Guid.Empty) return;
+        var result = await NotificationQueryService.GetForUserAsync(WorkspaceId, CurrentUserId, CancellationToken.None);
+        if (result.IsSuccess) _deliveries = result.Value.ToList();
+    }
+}

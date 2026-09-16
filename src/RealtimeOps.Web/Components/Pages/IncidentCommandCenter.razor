@@ -1,0 +1,291 @@
+@page "/incidents/{IncidentId:guid}"
+@inherits WorkspacePageBase
+@inject IIncidentService IncidentService
+@inject ITimelineQueryService TimelineQueryService
+@inject IIncidentRunbookService IncidentRunbookService
+@inject IEscalationPolicyService EscalationPolicyService
+@inject INotificationQueryService NotificationQueryService
+@inject IRunbookService RunbookService
+@inject IncidentHubClient Hub
+@implements IAsyncDisposable
+@using RealtimeOps.Application.Incidents
+@using RealtimeOps.Application.Timeline
+@using RealtimeOps.Application.Runbooks
+@using RealtimeOps.Application.Escalations
+@using RealtimeOps.Application.Notifications
+@using RealtimeOps.Domain.Enums
+@using RealtimeOps.Domain.StateMachines
+
+@if (IsInitializing || _incident is null)
+{
+    <div class="card skeleton" style="height:320px"></div>
+}
+else
+{
+    <div class="incident-header card">
+        <div class="incident-header-top">
+            <div>
+                <span class="text-muted">@_incident.IncidentNumber</span>
+                <h1>@_incident.Title</h1>
+            </div>
+            <div class="incident-badges">
+                <span class="badge @SeverityBadge(_incident.Severity)">@_incident.Severity</span>
+                <span class="badge badge-muted">@_incident.Status</span>
+            </div>
+        </div>
+        <p>@_incident.Description</p>
+
+        <div class="incident-controls">
+            <div class="form-field">
+                <label>Severity</label>
+                <select @bind="_selectedSeverity">
+                    @foreach (var s in Enum.GetValues<IncidentSeverity>())
+                    {
+                        <option value="@s">@s</option>
+                    }
+                </select>
+                <button class="btn btn-secondary" @onclick="ChangeSeverityAsync">Update severity</button>
+            </div>
+
+            <div class="form-field">
+                <label>Status</label>
+                <select @bind="_selectedStatus">
+                    @foreach (var s in Enum.GetValues<IncidentStatus>())
+                    {
+                        <option value="@s">@s</option>
+                    }
+                </select>
+                <button class="btn btn-secondary" @onclick="() => _showStatusModal = true">Change status</button>
+            </div>
+        </div>
+
+        <p class="text-muted">Commander: @(_incident.IncidentCommanderUserId?.ToString() ?? "Unassigned")</p>
+    </div>
+
+    @if (_showStatusModal)
+    {
+        <div class="modal-backdrop" @onclick="() => _showStatusModal = false">
+            <div class="modal-panel" @onclick:stopPropagation="true">
+                <h3>Confirm status change: @_incident.Status → @_selectedStatus</h3>
+                @if (IncidentStateMachine.RequiresResolutionSummary(_selectedStatus))
+                {
+                    <div class="form-field"><label>Resolution summary</label><textarea @bind="_resolutionSummary" rows="3"></textarea></div>
+                }
+                @if (IncidentStateMachine.RequiresFinalSummary(_selectedStatus))
+                {
+                    <div class="form-field"><label>Final summary</label><textarea @bind="_finalSummary" rows="3"></textarea></div>
+                }
+                @if (IncidentStateMachine.RequiresCancellationReason(_selectedStatus))
+                {
+                    <div class="form-field"><label>Cancellation reason</label><textarea @bind="_cancellationReason" rows="2"></textarea></div>
+                }
+                <div class="modal-actions">
+                    <button class="btn btn-secondary" @onclick="() => _showStatusModal = false">Cancel</button>
+                    <button class="btn btn-primary" @onclick="ChangeStatusAsync">Confirm</button>
+                </div>
+            </div>
+        </div>
+    }
+
+    <div class="command-center-grid">
+        <div class="command-column">
+            <div class="card">
+                <h3>Responders</h3>
+                <ul class="simple-list">
+                    @foreach (var responder in _incident.Responders.Where(r => r.LeftAtUtc == null))
+                    {
+                        <li>@responder.DisplayName <span class="badge badge-muted">@responder.Role</span></li>
+                    }
+                </ul>
+            </div>
+
+            <TaskBoard IncidentId="IncidentId" CurrentUserId="CurrentUserId" />
+
+            <div class="card">
+                <h3>Attached runbook</h3>
+                @if (_incidentRunbooks.Count == 0)
+                {
+                    <div class="form-field">
+                        <select @bind="_selectedRunbookId">
+                            <option value="">Select a runbook…</option>
+                            @foreach (var rb in _availableRunbooks)
+                            {
+                                <option value="@rb.Id">@rb.Name</option>
+                            }
+                        </select>
+                        <button class="btn btn-secondary" @onclick="AttachRunbookAsync">Attach</button>
+                    </div>
+                }
+                else
+                {
+                    @foreach (var rb in _incidentRunbooks)
+                    {
+                        <div class="runbook-progress">
+                            <strong>@rb.Name</strong> — @rb.ProgressPercentage.ToString("F0")%
+                            <ul class="simple-list">
+                                @foreach (var step in rb.Steps)
+                                {
+                                    <li>
+                                        <span>@step.Title</span>
+                                        <span class="badge badge-muted">@step.State</span>
+                                    </li>
+                                }
+                            </ul>
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+
+        <div class="command-column">
+            <MessagesPanel IncidentId="IncidentId" CurrentUserId="CurrentUserId" />
+        </div>
+
+        <div class="command-column">
+            <div class="card">
+                <h3>Timeline</h3>
+                <ul class="timeline-list">
+                    @foreach (var entry in _timeline)
+                    {
+                        <li>
+                            <span class="text-muted">@entry.OccurredAtUtc.ToLocalTime().ToString("HH:mm")</span>
+                            @entry.Summary
+                        </li>
+                    }
+                </ul>
+            </div>
+
+            <div class="card">
+                <h3>Escalation history</h3>
+                <ul class="simple-list">
+                    @foreach (var e in _escalationHistory)
+                    {
+                        <li>Level @e.LevelOrder <span class="badge badge-muted">@e.Status</span></li>
+                    }
+                </ul>
+            </div>
+
+            <div class="card">
+                <h3>Notification history</h3>
+                <ul class="simple-list">
+                    @foreach (var n in _notifications)
+                    {
+                        <li>@n.EventType <span class="badge badge-muted">@n.Status</span></li>
+                    }
+                </ul>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public Guid IncidentId { get; set; }
+
+    private IncidentDto? _incident;
+    private List<TimelineEventDto> _timeline = new();
+    private List<IncidentRunbookDto> _incidentRunbooks = new();
+    private List<RunbookDto> _availableRunbooks = new();
+    private List<EscalationHistoryEntryDto> _escalationHistory = new();
+    private List<NotificationDeliveryDto> _notifications = new();
+
+    private IncidentSeverity _selectedSeverity;
+    private IncidentStatus _selectedStatus;
+    private bool _showStatusModal;
+    private string _resolutionSummary = string.Empty;
+    private string _finalSummary = string.Empty;
+    private string _cancellationReason = string.Empty;
+    private string _selectedRunbookId = string.Empty;
+
+    protected override async Task OnWorkspaceReadyAsync()
+    {
+        await LoadAsync();
+        await Hub.JoinIncidentAsync(IncidentId);
+        Hub.EventReceived += OnHubEventAsync;
+    }
+
+    private async Task LoadAsync()
+    {
+        var incidentResult = await IncidentService.GetByIdAsync(IncidentId, CurrentUserId, CancellationToken.None);
+        if (!incidentResult.IsSuccess)
+        {
+            Toasts.Show(ToastLevel.Error, incidentResult.Error!.Message);
+            return;
+        }
+
+        _incident = incidentResult.Value;
+        _selectedSeverity = _incident.Severity;
+        _selectedStatus = _incident.Status;
+
+        var timelineResult = await TimelineQueryService.GetForIncidentAsync(IncidentId, CurrentUserId, new(null, 100), CancellationToken.None);
+        if (timelineResult.IsSuccess) _timeline = timelineResult.Value.Items.OrderByDescending(t => t.Sequence).ToList();
+
+        var runbooksResult = await IncidentRunbookService.GetForIncidentAsync(IncidentId, CurrentUserId, CancellationToken.None);
+        if (runbooksResult.IsSuccess) _incidentRunbooks = runbooksResult.Value.ToList();
+
+        if (_incidentRunbooks.Count == 0)
+        {
+            var available = await RunbookService.GetAllAsync(WorkspaceId, CurrentUserId, CancellationToken.None);
+            if (available.IsSuccess) _availableRunbooks = available.Value.Where(r => r.IsActive).ToList();
+        }
+
+        var history = await EscalationPolicyService.GetHistoryForIncidentAsync(IncidentId, CurrentUserId, CancellationToken.None);
+        if (history.IsSuccess) _escalationHistory = history.Value.ToList();
+
+        var notifications = await NotificationQueryService.GetForIncidentAsync(IncidentId, CurrentUserId, CancellationToken.None);
+        if (notifications.IsSuccess) _notifications = notifications.Value.ToList();
+    }
+
+    private async Task ChangeSeverityAsync()
+    {
+        if (_incident is null) return;
+        var result = await IncidentService.ChangeSeverityAsync(IncidentId, CurrentUserId, new(_selectedSeverity, _incident.Version), CancellationToken.None);
+        if (result.IsSuccess) { _incident = result.Value; Toasts.Show(ToastLevel.Success, "Severity updated."); }
+        else Toasts.Show(ToastLevel.Error, result.Error!.Message);
+    }
+
+    private async Task ChangeStatusAsync()
+    {
+        if (_incident is null) return;
+        var request = new ChangeIncidentStatusRequest(_selectedStatus,
+            string.IsNullOrWhiteSpace(_resolutionSummary) ? null : _resolutionSummary,
+            string.IsNullOrWhiteSpace(_finalSummary) ? null : _finalSummary,
+            string.IsNullOrWhiteSpace(_cancellationReason) ? null : _cancellationReason,
+            _incident.Version);
+
+        var result = await IncidentService.ChangeStatusAsync(IncidentId, CurrentUserId, request, CancellationToken.None);
+        _showStatusModal = false;
+
+        if (result.IsSuccess) { _incident = result.Value; Toasts.Show(ToastLevel.Success, "Status updated."); }
+        else Toasts.Show(ToastLevel.Error, result.Error!.Message);
+    }
+
+    private async Task AttachRunbookAsync()
+    {
+        if (!Guid.TryParse(_selectedRunbookId, out var runbookId)) return;
+        var result = await IncidentRunbookService.AttachAsync(IncidentId, CurrentUserId, runbookId, CancellationToken.None);
+        if (result.IsSuccess) { _incidentRunbooks.Add(result.Value); Toasts.Show(ToastLevel.Success, "Runbook attached."); }
+    }
+
+    private Task OnHubEventAsync(string eventName, object payload) => InvokeAsync(async () =>
+    {
+        if (eventName is "IncidentUpdated" or "IncidentStatusChanged" or "IncidentSeverityChanged" or "ResponderJoined" or "ResponderLeft" or "ResponderAssignmentChanged")
+            await LoadAsync();
+        else if (eventName == "TimelineEventCreated" || eventName == "RunbookProgressChanged" || eventName == "EscalationTriggered")
+            await LoadAsync();
+        StateHasChanged();
+    });
+
+    private static string SeverityBadge(IncidentSeverity severity) => severity switch
+    {
+        IncidentSeverity.SEV1 => "badge-sev1",
+        IncidentSeverity.SEV2 => "badge-sev2",
+        IncidentSeverity.SEV3 => "badge-sev3",
+        _ => "badge-sev4"
+    };
+
+    public async ValueTask DisposeAsync()
+    {
+        Hub.EventReceived -= OnHubEventAsync;
+        await Hub.LeaveIncidentAsync(IncidentId);
+    }
+}

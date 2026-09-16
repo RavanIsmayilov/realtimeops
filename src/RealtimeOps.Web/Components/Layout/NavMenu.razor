@@ -1,0 +1,44 @@
+@inject ThemeState ThemeState
+@implements IDisposable
+
+<nav class="sidebar @(ThemeState.SidebarCollapsed ? "collapsed" : "")">
+    <div class="sidebar-brand">
+        <img src="icons/logo.svg" alt="" class="brand-mark" />
+        @if (!ThemeState.SidebarCollapsed)
+        {
+            <span class="brand-text">RealtimeOps</span>
+        }
+    </div>
+
+    <div class="sidebar-links">
+        <NavLink href="" Match="NavLinkMatch.All" class="sidebar-link"><Icon Name="dashboard" /> <span>Dashboard</span></NavLink>
+        <NavLink href="incidents/active" class="sidebar-link"><Icon Name="alert" /> <span>Active incidents</span></NavLink>
+        <NavLink href="incidents/history" class="sidebar-link"><Icon Name="history" /> <span>Incident history</span></NavLink>
+        <NavLink href="incidents/new" class="sidebar-link"><Icon Name="plus" /> <span>Create incident</span></NavLink>
+        <NavLink href="teams" class="sidebar-link"><Icon Name="team" /> <span>Teams</span></NavLink>
+        <NavLink href="services" class="sidebar-link"><Icon Name="service" /> <span>Services</span></NavLink>
+        <NavLink href="runbooks" class="sidebar-link"><Icon Name="runbook" /> <span>Runbooks</span></NavLink>
+        <NavLink href="escalation-policies" class="sidebar-link"><Icon Name="escalation" /> <span>Escalation policies</span></NavLink>
+        <NavLink href="members" class="sidebar-link"><Icon Name="members" /> <span>Members</span></NavLink>
+        <NavLink href="notifications" class="sidebar-link"><Icon Name="bell" /> <span>Notifications</span></NavLink>
+        <NavLink href="reviews" class="sidebar-link"><Icon Name="review" /> <span>Post-incident reviews</span></NavLink>
+        <NavLink href="audit-logs" class="sidebar-link"><Icon Name="audit" /> <span>Audit logs</span></NavLink>
+        <NavLink href="settings" class="sidebar-link"><Icon Name="settings" /> <span>Workspace settings</span></NavLink>
+    </div>
+
+    <button class="sidebar-toggle" @onclick="ThemeState.ToggleSidebar" aria-label="Toggle sidebar">
+        <Icon Name="collapse" />
+    </button>
+</nav>
+
+@code {
+    protected override void OnInitialized()
+    {
+        ThemeState.Changed += StateHasChanged;
+    }
+
+    public void Dispose()
+    {
+        ThemeState.Changed -= StateHasChanged;
+    }
+}

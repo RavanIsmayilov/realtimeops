@@ -1,0 +1,34 @@
+{
+  "name": "API Gateway Elevated Latency",
+  "description": "Standard triage steps for gateway latency incidents.",
+  "steps": [
+    {
+      "title": "Confirm alert scope",
+      "instructions": "Check the gateway dashboard to confirm which regions and routes are affected.",
+      "isRequired": true,
+      "defaultOwnerRole": "Responder",
+      "sortOrder": 1
+    },
+    {
+      "title": "Check recent deploys",
+      "instructions": "Review the last 2 hours of deploys for the gateway and its dependencies.",
+      "isRequired": true,
+      "defaultOwnerRole": "TechnicalLead",
+      "sortOrder": 2
+    },
+    {
+      "title": "Scale or roll back",
+      "instructions": "Scale out the affected pods or roll back the suspect deploy.",
+      "isRequired": true,
+      "defaultOwnerRole": "IncidentCommander",
+      "sortOrder": 3
+    },
+    {
+      "title": "Notify customer support",
+      "instructions": "Post an internal summary for the support team.",
+      "isRequired": false,
+      "defaultOwnerRole": "CommunicationsLead",
+      "sortOrder": 4
+    }
+  ]
+}

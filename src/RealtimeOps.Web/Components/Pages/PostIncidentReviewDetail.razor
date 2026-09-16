@@ -1,0 +1,133 @@
+@page "/reviews/{IncidentId:guid}"
+@inherits WorkspacePageBase
+@inject IPostIncidentReviewService ReviewService
+@using RealtimeOps.Application.Reviews
+@using RealtimeOps.Domain.Enums
+
+<div class="page-header">
+    <h1>Post-incident review</h1>
+</div>
+
+@if (IsInitializing || _review is null)
+{
+    <div class="card skeleton" style="height:280px"></div>
+}
+else
+{
+    <div class="card">
+        <div class="form-field">
+            <label>Status</label>
+            <select @bind="_status" @bind:after="ChangeStatusAsync">
+                @foreach (var s in Enum.GetValues<PostIncidentReviewStatus>())
+                {
+                    <option value="@s">@s</option>
+                }
+            </select>
+        </div>
+
+        <div class="form-field"><label>Executive summary</label><textarea rows="2" @bind="_model.ExecutiveSummary"></textarea></div>
+        <div class="form-field"><label>Customer impact</label><textarea rows="2" @bind="_model.CustomerImpact"></textarea></div>
+        <div class="form-field"><label>Detection analysis</label><textarea rows="2" @bind="_model.DetectionAnalysis"></textarea></div>
+        <div class="form-field"><label>Response analysis</label><textarea rows="2" @bind="_model.ResponseAnalysis"></textarea></div>
+        <div class="form-field"><label>Root cause (not automated — team assessment only)</label><textarea rows="2" @bind="_model.RootCauseDescription"></textarea></div>
+        <div class="form-field"><label>What went well</label><textarea rows="2" @bind="_model.WhatWentWell"></textarea></div>
+        <div class="form-field"><label>What went poorly</label><textarea rows="2" @bind="_model.WhatWentPoorly"></textarea></div>
+
+        <button class="btn btn-primary" @onclick="SaveAsync">Save review</button>
+    </div>
+
+    <div class="card">
+        <h3>Corrective actions</h3>
+        <ul class="simple-list">
+            @foreach (var action in _review.CorrectiveActions)
+            {
+                <li>
+                    <span>@action.Description</span>
+                    @if (action.ConvertedToTaskId is null)
+                    {
+                        <button class="btn btn-secondary btn-sm" @onclick="() => ConvertAsync(action.Id)">Convert to task</button>
+                    }
+                    else
+                    {
+                        <span class="badge badge-success">Converted</span>
+                    }
+                </li>
+            }
+        </ul>
+        <div class="form-field">
+            <input @bind="_newAction" placeholder="New corrective action…" />
+            <button class="btn btn-secondary" @onclick="AddActionAsync">Add</button>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public Guid IncidentId { get; set; }
+
+    private PostIncidentReviewDto? _review;
+    private ReviewFormModel _model = new();
+    private PostIncidentReviewStatus _status;
+    private string _newAction = string.Empty;
+
+    protected override async Task OnWorkspaceReadyAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        var result = await ReviewService.GetForIncidentAsync(IncidentId, CurrentUserId, CancellationToken.None);
+        if (!result.IsSuccess) { Toasts.Show(ToastLevel.Error, result.Error!.Message); return; }
+
+        _review = result.Value;
+        _status = _review.Status;
+        _model = new ReviewFormModel
+        {
+            ExecutiveSummary = _review.ExecutiveSummary,
+            CustomerImpact = _review.CustomerImpact,
+            DetectionAnalysis = _review.DetectionAnalysis,
+            ResponseAnalysis = _review.ResponseAnalysis,
+            RootCauseDescription = _review.RootCauseDescription,
+            WhatWentWell = _review.WhatWentWell,
+            WhatWentPoorly = _review.WhatWentPoorly
+        };
+    }
+
+    private async Task SaveAsync()
+    {
+        var request = new UpdateReviewContentRequest(_model.ExecutiveSummary, _model.CustomerImpact, _model.DetectionAnalysis,
+            _model.ResponseAnalysis, _model.RootCauseDescription, _model.WhatWentWell, _model.WhatWentPoorly);
+
+        var result = await ReviewService.UpdateContentAsync(IncidentId, CurrentUserId, request, CancellationToken.None);
+        if (result.IsSuccess) { _review = result.Value; Toasts.Show(ToastLevel.Success, "Review saved."); }
+        else Toasts.Show(ToastLevel.Error, result.Error!.Message);
+    }
+
+    private class ReviewFormModel
+    {
+        public string? ExecutiveSummary { get; set; }
+        public string? CustomerImpact { get; set; }
+        public string? DetectionAnalysis { get; set; }
+        public string? ResponseAnalysis { get; set; }
+        public string? RootCauseDescription { get; set; }
+        public string? WhatWentWell { get; set; }
+        public string? WhatWentPoorly { get; set; }
+    }
+
+    private async Task ChangeStatusAsync()
+    {
+        var result = await ReviewService.ChangeStatusAsync(IncidentId, CurrentUserId, new ChangeReviewStatusRequest(_status), CancellationToken.None);
+        if (result.IsSuccess) _review = result.Value;
+    }
+
+    private async Task AddActionAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newAction)) return;
+        var result = await ReviewService.AddCorrectiveActionAsync(IncidentId, CurrentUserId, new AddCorrectiveActionRequest(_newAction, null, null), CancellationToken.None);
+        _newAction = string.Empty;
+        if (result.IsSuccess) _review = result.Value;
+    }
+
+    private async Task ConvertAsync(Guid correctiveActionId)
+    {
+        var result = await ReviewService.ConvertCorrectiveActionToTaskAsync(correctiveActionId, CurrentUserId, CancellationToken.None);
+        if (result.IsSuccess) { Toasts.Show(ToastLevel.Success, "Converted to an incident task."); await LoadAsync(); }
+    }
+}

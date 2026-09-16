@@ -1,0 +1,12 @@
+{
+  "ConnectionStrings": {
+    "Postgres": "Host=localhost;Port=5432;Database=realtimeops;Username=realtimeops;Password=CHANGE_ME"
+  },
+  "Jwt": {
+    "SigningKey": "CHANGE_ME_TO_THE_SAME_VALUE_USED_BY_REALTIMEOPS_API"
+  },
+  "Api": {
+    "ApiBaseUrl": "https://localhost:5443"
+  },
+  "TrustedHosts": [ "localhost" ]
+}

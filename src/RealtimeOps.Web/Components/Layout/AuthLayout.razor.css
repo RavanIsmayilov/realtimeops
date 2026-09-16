@@ -1,0 +1,27 @@
+.auth-shell {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--color-bg);
+    color: var(--color-text);
+    padding: 1.5rem;
+}
+
+::deep .auth-card {
+    width: 100%;
+    max-width: 380px;
+}
+
+::deep .auth-subtitle {
+    color: var(--color-text-muted);
+    margin-top: -0.5rem;
+    margin-bottom: 1.25rem;
+    font-size: 0.9rem;
+}
+
+::deep .auth-footer {
+    margin-top: 1rem;
+    font-size: 0.88rem;
+    color: var(--color-text-muted);
+}

@@ -1,0 +1,46 @@
+@page "/audit-logs"
+@inherits WorkspacePageBase
+@inject IAuditQueryService AuditQueryService
+@using RealtimeOps.Application.Audit
+
+<div class="page-header">
+    <h1>Audit logs</h1>
+</div>
+
+@if (IsInitializing)
+{
+    <div class="card skeleton" style="height:220px"></div>
+}
+else if (_logs.Count == 0)
+{
+    <div class="empty-state">No audit entries recorded yet.</div>
+}
+else
+{
+    <table class="data-table">
+        <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Entity</th></tr></thead>
+        <tbody>
+            @foreach (var log in _logs)
+            {
+                <tr>
+                    <td>@log.CreatedAtUtc.ToLocalTime().ToString("MMM d, HH:mm:ss")</td>
+                    <td>@(log.ActorDisplayName ?? "System")</td>
+                    <td>@log.Action</td>
+                    <td>@log.EntityType</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private List<AuditLogDto> _logs = new();
+
+    protected override async Task OnWorkspaceReadyAsync()
+    {
+        if (WorkspaceId == Guid.Empty) return;
+        var result = await AuditQueryService.GetForWorkspaceAsync(WorkspaceId, CurrentUserId, new AuditLogFilterRequest(null, null, null, null, 1, 100), CancellationToken.None);
+        if (result.IsSuccess) _logs = result.Value.Items.ToList();
+        else Toasts.Show(ToastLevel.Error, result.Error!.Message);
+    }
+}

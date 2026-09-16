@@ -1,0 +1,89 @@
+@page "/register"
+@layout Layout.AuthLayout
+@attribute [AllowAnonymous]
+@inject UserManager<ApplicationUser> UserManager
+@inject IUserProfileService ProfileService
+@inject RealtimeOps.Application.Common.Interfaces.IEmailSender EmailSender
+@inject NavigationManager Navigation
+@using Microsoft.AspNetCore.Identity
+@using RealtimeOps.Application.Identity
+@using RealtimeOps.Infrastructure.Identity
+
+<div class="auth-card card">
+    <h1>Create your account</h1>
+    <p class="auth-subtitle">Set up incident coordination for your team.</p>
+
+    @if (_registered)
+    {
+        <div class="badge badge-success">Account created</div>
+        <p>Check <code>devmail/</code> for your confirmation link (development email delivery), then <a href="/login">sign in</a>.</p>
+    }
+    else
+    {
+        <EditForm Model="_model" OnValidSubmit="HandleRegister">
+            <DataAnnotationsValidator />
+
+            <div class="form-field">
+                <label for="name">Display name</label>
+                <InputText id="name" @bind-Value="_model.DisplayName" />
+            </div>
+            <div class="form-field">
+                <label for="email">Email</label>
+                <InputText id="email" @bind-Value="_model.Email" />
+            </div>
+            <div class="form-field">
+                <label for="password">Password</label>
+                <InputText id="password" type="password" @bind-Value="_model.Password" />
+            </div>
+
+            @if (!string.IsNullOrEmpty(_error))
+            {
+                <p class="form-error">@_error</p>
+            }
+
+            <button type="submit" class="btn btn-primary" disabled="@_busy">Create account</button>
+        </EditForm>
+    }
+
+    <p class="auth-footer">Already have an account? <a href="/login">Sign in</a></p>
+</div>
+
+@code {
+    private readonly RegisterModel _model = new();
+    private string? _error;
+    private bool _busy;
+    private bool _registered;
+
+    private async Task HandleRegister()
+    {
+        _busy = true;
+        _error = null;
+
+        var user = new ApplicationUser { Id = Guid.NewGuid(), UserName = _model.Email, Email = _model.Email, DisplayName = _model.DisplayName };
+        var result = await UserManager.CreateAsync(user, _model.Password);
+
+        if (!result.Succeeded)
+        {
+            _error = string.Join(" ", result.Errors.Select(e => e.Description));
+            _busy = false;
+            return;
+        }
+
+        await ProfileService.EnsureProfileExistsAsync(user.Id, _model.Email, _model.DisplayName, CancellationToken.None);
+        var confirmationToken = await UserManager.GenerateEmailConfirmationTokenAsync(user);
+
+        await EmailSender.SendAsync(_model.Email, "Confirm your RealtimeOps account",
+            $"Welcome to RealtimeOps, {_model.DisplayName}.\n\nUser ID: {user.Id}\nConfirmation token: {confirmationToken}\n\nUse the /api/v1/auth/confirm-email endpoint or an administrator can confirm this account.",
+            CancellationToken.None);
+
+        _registered = true;
+        _busy = false;
+    }
+
+    private class RegisterModel
+    {
+        public string DisplayName { get; set; } = string.Empty;
+        public string Email { get; set; } = string.Empty;
+        public string Password { get; set; } = string.Empty;
+    }
+}

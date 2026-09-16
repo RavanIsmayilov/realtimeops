@@ -1,0 +1,108 @@
+@page "/settings"
+@inherits WorkspacePageBase
+@inject IWorkspaceService WorkspaceService
+@inject INotificationChannelService NotificationChannelService
+@using RealtimeOps.Application.Workspaces
+@using RealtimeOps.Application.Notifications
+@using RealtimeOps.Domain.Enums
+
+<div class="page-header">
+    <h1>Workspace settings</h1>
+</div>
+
+@if (IsInitializing || _workspace is null)
+{
+    <div class="card skeleton" style="height:220px"></div>
+}
+else
+{
+    <div class="card">
+        <h3>@_workspace.Name</h3>
+        <p class="text-muted">Slug: @_workspace.Slug</p>
+        <p class="text-muted">Created @_workspace.CreatedAtUtc.ToLocalTime().ToString("MMM d, yyyy")</p>
+    </div>
+
+    <div class="card">
+        <div class="page-header">
+            <h3>Notification channels</h3>
+            <button class="btn btn-secondary" @onclick="() => _showChannel = true">+ Add channel</button>
+        </div>
+
+        @if (_showChannel)
+        {
+            <div class="modal-backdrop" @onclick="() => _showChannel = false">
+                <div class="modal-panel" @onclick:stopPropagation="true">
+                    <h3>New notification channel</h3>
+                    <div class="form-field"><label>Name</label><input @bind="_channelName" /></div>
+                    <div class="form-field">
+                        <label>Type</label>
+                        <select @bind="_channelType">
+                            @foreach (var t in Enum.GetValues<NotificationChannelType>())
+                            {
+                                <option value="@t">@t</option>
+                            }
+                        </select>
+                    </div>
+                    @if (_channelType == NotificationChannelType.Webhook)
+                    {
+                        <div class="form-field"><label>Webhook URL</label><input @bind="_webhookUrl" /></div>
+                        <div class="form-field"><label>Secret</label><input @bind="_secret" type="password" /></div>
+                    }
+                    <div class="modal-actions">
+                        <button class="btn btn-secondary" @onclick="() => _showChannel = false">Cancel</button>
+                        <button class="btn btn-primary" @onclick="CreateChannelAsync">Create</button>
+                    </div>
+                </div>
+            </div>
+        }
+
+        <table class="data-table">
+            <thead><tr><th>Name</th><th>Type</th><th>Secret</th><th>Status</th></tr></thead>
+            <tbody>
+                @foreach (var channel in _channels)
+                {
+                    <tr>
+                        <td>@channel.Name</td>
+                        <td>@channel.Type</td>
+                        <td>@(channel.MaskedSecret ?? "—")</td>
+                        <td>@(channel.IsActive ? "Active" : "Inactive")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private WorkspaceDto? _workspace;
+    private List<NotificationChannelDto> _channels = new();
+    private bool _showChannel;
+    private string _channelName = string.Empty;
+    private NotificationChannelType _channelType = NotificationChannelType.Webhook;
+    private string _webhookUrl = string.Empty;
+    private string _secret = string.Empty;
+
+    protected override async Task OnWorkspaceReadyAsync()
+    {
+        if (WorkspaceId == Guid.Empty) return;
+
+        var workspaceResult = await WorkspaceService.GetByIdAsync(WorkspaceId, CurrentUserId, CancellationToken.None);
+        if (workspaceResult.IsSuccess) _workspace = workspaceResult.Value;
+
+        var channelsResult = await NotificationChannelService.GetAllAsync(WorkspaceId, CurrentUserId, CancellationToken.None);
+        if (channelsResult.IsSuccess) _channels = channelsResult.Value.ToList();
+    }
+
+    private async Task CreateChannelAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_channelName)) return;
+        var result = await NotificationChannelService.CreateAsync(WorkspaceId, CurrentUserId,
+            new CreateNotificationChannelRequest(_channelName, _channelType,
+                string.IsNullOrWhiteSpace(_webhookUrl) ? null : _webhookUrl,
+                string.IsNullOrWhiteSpace(_secret) ? null : _secret), CancellationToken.None);
+
+        _showChannel = false;
+        if (result.IsSuccess) _channels.Add(result.Value);
+        else Toasts.Show(ToastLevel.Error, result.Error!.Message);
+    }
+}

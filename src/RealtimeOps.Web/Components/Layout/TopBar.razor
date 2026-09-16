@@ -1,0 +1,34 @@
+@inject ThemeState ThemeState
+@implements IDisposable
+
+<header class="topbar">
+    <div class="topbar-title">
+        <span class="topbar-eyebrow">RealtimeOps</span>
+    </div>
+    <div class="topbar-actions">
+        <ConnectionIndicator />
+        <button class="icon-button" @onclick="ThemeState.ToggleTheme" title="Toggle theme" aria-label="Toggle color theme">
+            <Icon Name="@(ThemeState.IsDark ? "sun" : "moon")" />
+        </button>
+        <AuthorizeView>
+            <Authorized>
+                <span class="topbar-user">@context.User.Identity?.Name</span>
+                <form method="post" action="/logout">
+                    <button type="submit" class="link-button">Sign out</button>
+                </form>
+            </Authorized>
+        </AuthorizeView>
+    </div>
+</header>
+
+@code {
+    protected override void OnInitialized()
+    {
+        ThemeState.Changed += StateHasChanged;
+    }
+
+    public void Dispose()
+    {
+        ThemeState.Changed -= StateHasChanged;
+    }
+}

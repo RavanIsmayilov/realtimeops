@@ -1,0 +1,47 @@
+@page "/escalation-policies"
+@inherits WorkspacePageBase
+@inject IEscalationPolicyService EscalationPolicyService
+@using RealtimeOps.Application.Escalations
+@using RealtimeOps.Domain.Enums
+
+<div class="page-header">
+    <h1>Escalation policies</h1>
+</div>
+
+@if (IsInitializing)
+{
+    <div class="card skeleton" style="height:180px"></div>
+}
+else if (_policies.Count == 0)
+{
+    <div class="empty-state">No escalation policies configured. Unacknowledged incidents will not escalate.</div>
+}
+else
+{
+    <div class="grid-two">
+        @foreach (var policy in _policies)
+        {
+            <div class="card">
+                <h3>@policy.Name @(policy.AppliesToSeverity is null ? "" : $"({policy.AppliesToSeverity})")</h3>
+                <p class="text-muted">@policy.Description</p>
+                <ol>
+                    @foreach (var level in policy.Levels.OrderBy(l => l.Order))
+                    {
+                        <li>After @level.Delay.TotalMinutes min: notify @string.Join(", ", level.TargetRoles)</li>
+                    }
+                </ol>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private List<EscalationPolicyDto> _policies = new();
+
+    protected override async Task OnWorkspaceReadyAsync()
+    {
+        if (WorkspaceId == Guid.Empty) return;
+        var result = await EscalationPolicyService.GetAllAsync(WorkspaceId, CurrentUserId, CancellationToken.None);
+        if (result.IsSuccess) _policies = result.Value.ToList();
+    }
+}

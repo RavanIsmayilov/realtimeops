@@ -1,0 +1,92 @@
+@inject IIncidentMessageService MessageService
+@inject IncidentHubClient Hub
+@implements IDisposable
+@using RealtimeOps.Application.Messages
+@using RealtimeOps.Application.Common.Models
+
+<div class="card messages-panel">
+    <h3>Incident messages</h3>
+
+    <div class="messages-list">
+        @foreach (var message in _messages)
+        {
+            <div class="message-row @(message.IsDeleted ? "message-deleted" : "")">
+                <span class="message-author">@message.AuthorDisplayName</span>
+                <span class="message-time text-muted">@message.CreatedAtUtc.ToLocalTime().ToString("HH:mm")</span>
+                <p>@(message.IsDeleted ? "(message deleted)" : message.Body)</p>
+            </div>
+        }
+    </div>
+
+    <div class="message-compose">
+        <textarea rows="2" maxlength="4000" @bind="_draft" @oninput="OnTyping" placeholder="Post an update to the incident room…"></textarea>
+        <button class="btn btn-primary" @onclick="SendAsync" disabled="@string.IsNullOrWhiteSpace(_draft)">Send</button>
+    </div>
+    @if (_typingUsers.Count > 0)
+    {
+        <p class="text-muted">Someone is typing…</p>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Guid IncidentId { get; set; }
+    [Parameter, EditorRequired] public Guid CurrentUserId { get; set; }
+
+    private List<IncidentMessageDto> _messages = new();
+    private string _draft = string.Empty;
+    private readonly HashSet<Guid> _typingUsers = new();
+    private DateTimeOffset _lastTypingSentAtUtc = DateTimeOffset.MinValue;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        Hub.EventReceived += OnHubEventAsync;
+    }
+
+    private async Task LoadAsync()
+    {
+        var result = await MessageService.GetForIncidentAsync(IncidentId, CurrentUserId, new CursorPageRequest(null, 100), CancellationToken.None);
+        if (result.IsSuccess) _messages = result.Value.Items.ToList();
+    }
+
+    private async Task SendAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_draft)) return;
+        var body = _draft;
+        _draft = string.Empty;
+
+        var result = await MessageService.CreateAsync(IncidentId, CurrentUserId, new CreateMessageRequest(body, null), CancellationToken.None);
+        if (result.IsSuccess) _messages.Add(result.Value);
+    }
+
+    private async Task OnTyping(ChangeEventArgs _)
+    {
+        if (DateTimeOffset.UtcNow - _lastTypingSentAtUtc < TimeSpan.FromSeconds(2)) return;
+        _lastTypingSentAtUtc = DateTimeOffset.UtcNow;
+        await Hub.SendTypingAsync(IncidentId, true);
+    }
+
+    private Task OnHubEventAsync(string eventName, object payload) => InvokeAsync(() =>
+    {
+        switch (eventName)
+        {
+            case "MessageCreated" or "MessageUpdated":
+                return LoadAsync().ContinueWith(_ => StateHasChanged());
+            case "TypingIndicator":
+                _typingUsers.Add(Guid.NewGuid());
+                StateHasChanged();
+                _ = ClearTypingSoonAsync();
+                break;
+        }
+        return Task.CompletedTask;
+    });
+
+    private async Task ClearTypingSoonAsync()
+    {
+        await Task.Delay(TimeSpan.FromSeconds(3));
+        _typingUsers.Clear();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose() => Hub.EventReceived -= OnHubEventAsync;
+}

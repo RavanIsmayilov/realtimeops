@@ -1,0 +1,77 @@
+@page "/teams"
+@inherits WorkspacePageBase
+@inject ITeamService TeamService
+@using RealtimeOps.Application.Teams
+
+<div class="page-header">
+    <h1>Teams</h1>
+    <button class="btn btn-primary" @onclick="() => _showCreate = true">+ New team</button>
+</div>
+
+@if (_showCreate)
+{
+    <div class="modal-backdrop" @onclick="() => _showCreate = false">
+        <div class="modal-panel" @onclick:stopPropagation="true">
+            <h3>New team</h3>
+            <div class="form-field"><label>Name</label><input @bind="_newName" /></div>
+            <div class="form-field"><label>Description</label><textarea @bind="_newDescription" rows="2"></textarea></div>
+            <div class="modal-actions">
+                <button class="btn btn-secondary" @onclick="() => _showCreate = false">Cancel</button>
+                <button class="btn btn-primary" @onclick="CreateAsync">Create</button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (IsInitializing)
+{
+    <div class="card skeleton" style="height:180px"></div>
+}
+else if (_teams.Count == 0)
+{
+    <div class="empty-state">No teams yet. Create one to organize responders.</div>
+}
+else
+{
+    <div class="grid-two">
+        @foreach (var team in _teams)
+        {
+            <div class="card">
+                <h3>@team.Name @(team.IsActive ? "" : "(inactive)")</h3>
+                <p class="text-muted">@team.Description</p>
+                <ul class="simple-list">
+                    @foreach (var member in team.Members)
+                    {
+                        <li>@member.DisplayName</li>
+                    }
+                </ul>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private List<TeamDto> _teams = new();
+    private bool _showCreate;
+    private string _newName = string.Empty;
+    private string _newDescription = string.Empty;
+
+    protected override async Task OnWorkspaceReadyAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        if (WorkspaceId == Guid.Empty) return;
+        var result = await TeamService.GetAllAsync(WorkspaceId, CurrentUserId, CancellationToken.None);
+        if (result.IsSuccess) _teams = result.Value.ToList();
+    }
+
+    private async Task CreateAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newName)) return;
+        var result = await TeamService.CreateAsync(WorkspaceId, CurrentUserId, new CreateTeamRequest(_newName, _newDescription, null), CancellationToken.None);
+        _showCreate = false;
+        _newName = string.Empty;
+        _newDescription = string.Empty;
+        if (result.IsSuccess) _teams.Add(result.Value);
+    }
+}

@@ -1,0 +1,12 @@
+{
+  "ConnectionStrings": {
+    "Postgres": "Host=localhost;Port=5432;Database=realtimeops;Username=realtimeops;Password=CHANGE_ME"
+  },
+  "Jwt": {
+    "SigningKey": "CHANGE_ME_TO_A_RANDOM_STRING_OF_AT_LEAST_32_CHARACTERS"
+  },
+  "Cors": {
+    "AllowedOrigins": [ "https://localhost:5443" ]
+  },
+  "TrustedHosts": [ "localhost" ]
+}
