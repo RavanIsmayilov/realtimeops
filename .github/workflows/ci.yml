@@ -1,0 +1,116 @@
+name: CI
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  checks:
+    name: Build and checks
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - run: dotnet build --configuration Release -warnaserror
+      - name: Vulnerable packages
+        shell: pwsh
+        run: |
+          $report = dotnet list package --vulnerable --include-transitive --format json | ConvertFrom-Json
+          $vulnerable = $report.projects.frameworks | Where-Object { $_ }
+          ConvertTo-Json $vulnerable -Depth 9
+          if ($vulnerable) { exit 1 }
+      - name: PowerShell scripts
+        shell: pwsh
+        run: Invoke-ScriptAnalyzer -Path . -Recurse -Settings deploy/windows/ScriptAnalyzer.psd1 -EnableExit
+
+  iis:
+    name: Deploy to IIS
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      CONNECTION: Host=localhost;Database=realtimeops;Username=postgres;Password=root
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Build two releases, the second one broken
+        shell: pwsh
+        run: |
+          ./deploy/windows/Build-Release.ps1 -Version 1.0.0
+          Copy-Item artifacts/1.0.0 artifacts/1.1.0 -Recurse
+          Set-Content artifacts/1.1.0/api/appsettings.json 'broken'
+          Compress-Archive artifacts/1.1.0/* artifacts/realtimeops-1.1.0.zip
+      - name: Prepare the server
+        run: |
+          Get-Service postgresql* | Set-Service -StartupType Manual -PassThru | Start-Service
+          Add-Content C:\Windows\System32\drivers\etc\hosts "`n127.0.0.1 ops.test api.ops.test"
+          $certificate = New-SelfSignedCertificate -DnsName ops.test, api.ops.test -CertStoreLocation Cert:\LocalMachine\My
+          # The website calls the API over HTTPS and checks the certificate.
+          Export-Certificate -Cert $certificate -FilePath test.cer | Import-Certificate -CertStoreLocation Cert:\LocalMachine\Root
+          .\deploy\windows\Install-Server.ps1 -WebHost ops.test -ApiHost api.ops.test `
+            -CertificateThumbprint $certificate.Thumbprint `
+            -ConnectionString (ConvertTo-SecureString $env:CONNECTION -AsPlainText -Force)
+      - name: Deploy the first release
+        run: .\deploy\windows\Deploy-Release.ps1 -Version 1.0.0 -Package artifacts\realtimeops-1.0.0.zip
+      - name: Add demo data
+        working-directory: artifacts/1.0.0/api
+        env:
+          ConnectionStrings__Postgres: ${{ env.CONNECTION }}
+          Jwt__SigningKey: only-for-the-seed-command-0123456789
+        run: dotnet RealtimeOps.Api.dll seed
+      - name: Smoke test
+        shell: pwsh
+        run: >-
+          ./scripts/Test-Smoke.ps1 -ApiUrl https://api.ops.test -WebUrl https://ops.test
+          -Email avery.chen@example.com -Password 'DevPassword!1'
+      - name: A broken release is rolled back
+        run: |
+          $message = ''
+          try { .\deploy\windows\Deploy-Release.ps1 -Version 1.1.0 -Package artifacts\realtimeops-1.1.0.zip -TimeoutSeconds 20 }
+          catch { $message = "$_" }
+          Write-Output $message
+          if ($message -notlike '*The old release runs again*1.0.0*') { throw 'no rollback' }
+      - name: Smoke test after the rollback
+        shell: pwsh
+        run: >-
+          ./scripts/Test-Smoke.ps1 -ApiUrl https://api.ops.test -WebUrl https://ops.test
+          -Email avery.chen@example.com -Password 'DevPassword!1'
+      - name: Running the setup again changes the host name of the API
+        run: |
+          $certificate = Get-ChildItem Cert:\LocalMachine\My | Where-Object Subject -eq 'CN=ops.test'
+          .\deploy\windows\Install-Server.ps1 -WebHost ops.test -ApiHost api2.ops.test `
+            -CertificateThumbprint $certificate.Thumbprint `
+            -ConnectionString (ConvertTo-SecureString $env:CONNECTION -AsPlainText -Force)
+          .\deploy\windows\Deploy-Release.ps1 -Version 1.0.0
+          $ready = curl.exe --silent --insecure --resolve api2.ops.test:443:127.0.0.1 https://api2.ops.test/api/v1/ready
+          if ($ready -notlike '*ready*') { throw "the new host name does not work: $ready" }
+      - name: The report finds a stopped pool
+        run: |
+          .\deploy\windows\Get-ServerReport.ps1 -Hours 0
+          if ($LASTEXITCODE) { throw 'a healthy server has problems' }
+          Stop-WebAppPool RealtimeOps.Web
+          $report = .\deploy\windows\Get-ServerReport.ps1 | Out-String
+          Write-Output $report
+          if ($LASTEXITCODE -ne 1 -or $report -notlike '*RealtimeOps.Web: the pool is stopped*') { throw 'not found' }
+          exit 0
+      - name: Report
+        if: failure()
+        run: |
+          $ErrorActionPreference = 'Continue'
+          try { .\deploy\windows\Get-ServerReport.ps1 } catch { Write-Output "$_" }
+          Get-ChildItem C:\RealtimeOps\logs | Get-Content -Tail 60
+          Get-WinEvent -LogName Application -MaxEvents 15 | Format-List TimeCreated, ProviderName, Message

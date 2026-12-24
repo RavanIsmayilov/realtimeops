@@ -22,7 +22,8 @@ public static class IncidentStateMachine
         [IncidentStatus.Identified] = new[] { IncidentStatus.Investigating }
     };
 
-    public static readonly IReadOnlySet<IncidentStatus> ActiveStatuses = new HashSet<IncidentStatus>
+    // A list, because Entity Framework cannot translate Contains of a set.
+    public static readonly IReadOnlyList<IncidentStatus> ActiveStatuses = new List<IncidentStatus>
     {
         IncidentStatus.Reported, IncidentStatus.Investigating, IncidentStatus.Identified, IncidentStatus.Monitoring
     };

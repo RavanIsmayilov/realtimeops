@@ -1,0 +1,54 @@
+# Azure DevOps: build one release, install it in test, and after an approval install the same file in production.
+# Setup, see docs/windows-server.md: environments realtimeops-test and realtimeops-prod, each with its servers.
+trigger:
+  branches:
+    include: [main]
+
+pr: none
+
+name: 1.$(Date:yyyyMMdd).$(Rev:r)
+
+stages:
+  - stage: Build
+    jobs:
+      - job: Build
+        pool:
+          vmImage: windows-2025
+        steps:
+          - task: UseDotNet@2
+            displayName: Install the .NET SDK
+            inputs:
+              useGlobalJson: true
+          - script: dotnet build --configuration Release -warnaserror
+            displayName: Build
+          - task: PowerShell@2
+            displayName: Build the release
+            inputs:
+              filePath: deploy/windows/Build-Release.ps1
+              arguments: -Version $(Build.BuildNumber)
+              pwsh: true
+          - task: CopyFiles@2
+            displayName: Collect the release and the scripts
+            inputs:
+              Contents: |
+                artifacts/realtimeops-*.zip
+                deploy/windows/*.ps1
+                scripts/*.ps1
+              TargetFolder: $(Build.ArtifactStagingDirectory)
+          - publish: $(Build.ArtifactStagingDirectory)
+            artifact: release
+
+  - template: deploy/azure/deploy-stage.yml
+    parameters:
+      name: Test
+      environment: realtimeops-test
+      apiUrl: https://api.ops-test.example.com
+      webUrl: https://ops-test.example.com
+
+  - template: deploy/azure/deploy-stage.yml
+    parameters:
+      name: Production
+      # Add an approval to this environment, so that a person starts every production release.
+      environment: realtimeops-prod
+      apiUrl: https://api.ops.example.com
+      webUrl: https://ops.example.com

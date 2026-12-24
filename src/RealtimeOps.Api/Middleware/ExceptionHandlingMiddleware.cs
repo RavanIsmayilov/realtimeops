@@ -1,5 +1,6 @@
 using FluentValidation;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using RealtimeOps.Application.Common.Models;
 using RealtimeOps.Application.Common.Security;
 using RealtimeOps.Domain.Exceptions;
@@ -52,6 +53,13 @@ public class ExceptionHandlingMiddleware
                 Status = StatusCodes.Status409Conflict,
                 Title = "Business rule violation.",
                 Detail = domainException.Message,
+                Type = "https://tools.ietf.org/html/rfc7231#section-6.5.8"
+            },
+            DbUpdateConcurrencyException => new ProblemDetails
+            {
+                Status = StatusCodes.Status409Conflict,
+                Title = "Conflict.",
+                Detail = "This was modified by someone else. Reload and try again.",
                 Type = "https://tools.ietf.org/html/rfc7231#section-6.5.8"
             },
             UnauthorizedAccessException => new ProblemDetails

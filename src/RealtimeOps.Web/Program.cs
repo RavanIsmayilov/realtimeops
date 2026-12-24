@@ -1,5 +1,5 @@
 using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Identity;
 using RealtimeOps.Application;
 using RealtimeOps.Application.Common.Interfaces;
 using RealtimeOps.Infrastructure;
@@ -24,8 +24,8 @@ builder.Services.AddSingleton<JwtTokenService>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUserService, WebCurrentUserService>();
 
-builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
-    .AddCookie(options =>
+builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme)
+    .AddCookie(IdentityConstants.ApplicationScheme, options =>
     {
         options.Cookie.Name = builder.Configuration["Cookie:Name"] ?? "RealtimeOps.Auth";
         options.Cookie.HttpOnly = true;
@@ -60,18 +60,20 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.UseStaticFiles();
-app.UseAntiforgery();
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseAntiforgery();
 
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 
 app.MapPost("/logout", async (HttpContext context) =>
 {
-    await context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+    await context.SignOutAsync(IdentityConstants.ApplicationScheme);
     return Results.Redirect("/login");
 });
+
+app.MapHealthChecks("/health").AllowAnonymous();
 
 app.Run();

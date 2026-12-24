@@ -11,44 +11,14 @@ public class IncidentNumberGenerator : IIncidentNumberGenerator
 
     public async Task<string> NextAsync(Guid workspaceId, int year, CancellationToken cancellationToken)
     {
-        var ambientTransaction = _db.Database.CurrentTransaction;
-        var localTransaction = ambientTransaction is null ? await _db.Database.BeginTransactionAsync(cancellationToken) : null;
-
-        try
-        {
-            var existing = await _db.Database.SqlQueryRaw<long>(
-                    "SELECT last_value FROM incident_number_counters WHERE workspace_id = {0} AND year = {1} FOR UPDATE",
-                    workspaceId, year)
-                .ToListAsync(cancellationToken);
-
-            long nextValue;
-
-            if (existing.Count > 0)
-            {
-                nextValue = existing[0] + 1;
-                await _db.Database.ExecuteSqlInterpolatedAsync(
-                    $"UPDATE incident_number_counters SET last_value = {nextValue} WHERE workspace_id = {workspaceId} AND year = {year}",
-                    cancellationToken);
-            }
-            else
-            {
-                nextValue = 1;
-                await _db.Database.ExecuteSqlInterpolatedAsync(
-                    $"INSERT INTO incident_number_counters (id, workspace_id, year, last_value) VALUES ({Guid.NewGuid()}, {workspaceId}, {year}, {nextValue})",
-                    cancellationToken);
-            }
-
-            if (localTransaction is not null) await localTransaction.CommitAsync(cancellationToken);
-            return $"INC-{year}-{nextValue:000000}";
-        }
-        catch
-        {
-            if (localTransaction is not null) await localTransaction.RollbackAsync(cancellationToken);
-            throw;
-        }
-        finally
-        {
-            if (localTransaction is not null) await localTransaction.DisposeAsync();
-        }
+        // One statement, so that the first two incidents of a year cannot both get number 1.
+        var numbers = await _db.Database.SqlQueryRaw<long>(
+                """
+                INSERT INTO incident_number_counters (id, workspace_id, year, last_value) VALUES ({0}, {1}, {2}, 1)
+                ON CONFLICT (workspace_id, year) DO UPDATE SET last_value = incident_number_counters.last_value + 1
+                RETURNING last_value
+                """, Guid.NewGuid(), workspaceId, year)
+            .ToListAsync(cancellationToken);
+        return $"INC-{year}-{numbers.Single():000000}";
     }
 }

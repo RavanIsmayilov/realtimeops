@@ -1,16 +1,11 @@
 using Microsoft.AspNetCore.Components;
-using Microsoft.AspNetCore.Components.Authorization;
-using Microsoft.AspNetCore.Identity;
 using RealtimeOps.Application.Common.Security;
-using RealtimeOps.Infrastructure.Identity;
 using RealtimeOps.Web.State;
 
 namespace RealtimeOps.Web.Components;
 
 public abstract class WorkspacePageBase : ComponentBase
 {
-    [Inject] protected AuthenticationStateProvider AuthStateProvider { get; set; } = default!;
-    [Inject] protected UserManager<ApplicationUser> UserManager { get; set; } = default!;
     [Inject] protected WorkspaceState WorkspaceState { get; set; } = default!;
     [Inject] protected ToastState Toasts { get; set; } = default!;
 
@@ -20,13 +15,7 @@ public abstract class WorkspacePageBase : ComponentBase
 
     protected override async Task OnInitializedAsync()
     {
-        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
-        var name = authState.User.Identity?.Name;
-        if (!string.IsNullOrEmpty(name))
-        {
-            var user = await UserManager.FindByNameAsync(name);
-            if (user is not null) CurrentUserId = user.Id;
-        }
+        if (await WorkspaceState.LoadAsync() is { } user) CurrentUserId = user.Id;
 
         try
         {

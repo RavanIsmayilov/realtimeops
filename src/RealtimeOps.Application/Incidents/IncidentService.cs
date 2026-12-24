@@ -68,7 +68,8 @@ public class IncidentService : IIncidentService
 
         await _db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return Result.Success(dto);
+        // The save changed the version, and the next change needs the new one.
+        return Result.Success(dto with { Version = incident.Version });
     }
 
     public async Task<Result<IncidentDto>> GetByIdAsync(Guid incidentId, Guid userId, CancellationToken cancellationToken)
@@ -125,7 +126,8 @@ public class IncidentService : IIncidentService
         var dto = await BuildDtoAsync(incident, cancellationToken);
         BroadcastIncidentUpdate(incident, dto, RealtimeEventNames.IncidentUpdated);
         await _db.SaveChangesAsync(cancellationToken);
-        return Result.Success(dto);
+        // The save changed the version, and the next change needs the new one.
+        return Result.Success(dto with { Version = incident.Version });
     }
 
     public async Task<Result<IncidentDto>> ChangeStatusAsync(Guid incidentId, Guid actorUserId, ChangeIncidentStatusRequest request, CancellationToken cancellationToken)
@@ -164,7 +166,8 @@ public class IncidentService : IIncidentService
         if (request.Status is IncidentStatus.Resolved or IncidentStatus.Cancelled or IncidentStatus.Closed)
             await _escalationScheduler.CancelForIncidentAsync(incident.Id, cancellationToken);
 
-        return Result.Success(dto);
+        // The save changed the version, and the next change needs the new one.
+        return Result.Success(dto with { Version = incident.Version });
     }
 
     public async Task<Result<IncidentDto>> ChangeSeverityAsync(Guid incidentId, Guid actorUserId, ChangeIncidentSeverityRequest request, CancellationToken cancellationToken)
@@ -192,7 +195,8 @@ public class IncidentService : IIncidentService
         if (request.Severity < previous)
             await _escalationScheduler.ScheduleForIncidentAsync(incident.Id, cancellationToken);
 
-        return Result.Success(dto);
+        // The save changed the version, and the next change needs the new one.
+        return Result.Success(dto with { Version = incident.Version });
     }
 
     public async Task<Result<IncidentDto>> AssignCommanderAsync(Guid incidentId, Guid actorUserId, Guid commanderUserId, CancellationToken cancellationToken)
@@ -214,7 +218,8 @@ public class IncidentService : IIncidentService
         var dto = await BuildDtoAsync(incident, cancellationToken);
         BroadcastIncidentUpdate(incident, dto, RealtimeEventNames.ResponderAssignmentChanged);
         await _db.SaveChangesAsync(cancellationToken);
-        return Result.Success(dto);
+        // The save changed the version, and the next change needs the new one.
+        return Result.Success(dto with { Version = incident.Version });
     }
 
     public async Task<Result<IncidentDto>> AddResponderAsync(Guid incidentId, Guid actorUserId, AddResponderRequest request, CancellationToken cancellationToken)
@@ -235,7 +240,8 @@ public class IncidentService : IIncidentService
         var dto = await BuildDtoAsync(incident, cancellationToken);
         BroadcastIncidentUpdate(incident, dto, RealtimeEventNames.ResponderJoined);
         await _db.SaveChangesAsync(cancellationToken);
-        return Result.Success(dto);
+        // The save changed the version, and the next change needs the new one.
+        return Result.Success(dto with { Version = incident.Version });
     }
 
     public async Task<Result<IncidentDto>> RemoveResponderAsync(Guid incidentId, Guid actorUserId, Guid responderUserId, CancellationToken cancellationToken)
@@ -255,7 +261,8 @@ public class IncidentService : IIncidentService
         var dto = await BuildDtoAsync(incident, cancellationToken);
         BroadcastIncidentUpdate(incident, dto, RealtimeEventNames.ResponderLeft);
         await _db.SaveChangesAsync(cancellationToken);
-        return Result.Success(dto);
+        // The save changed the version, and the next change needs the new one.
+        return Result.Success(dto with { Version = incident.Version });
     }
 
     private void BroadcastIncidentUpdate(Incident incident, IncidentDto dto, string eventName)

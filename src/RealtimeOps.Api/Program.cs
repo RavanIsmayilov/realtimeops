@@ -38,6 +38,7 @@ builder.Services.AddSingleton<JwtTokenService>();
 builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection("Jwt"));
 
 builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddDeliveryWorkers();
 builder.Services.AddApplication();
 builder.Services.AddScoped<DevelopmentSeeder>();
 
@@ -157,13 +158,14 @@ app.UseSerilogRequestLogging();
 app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 
-if (!app.Environment.IsDevelopment())
-    app.UseHttpsRedirection();
-
+// First, because the redirect depends on the forwarded scheme.
 app.UseForwardedHeaders(new ForwardedHeadersOptions
 {
     ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
 });
+
+if (!app.Environment.IsDevelopment())
+    app.UseHttpsRedirection();
 
 if (app.Environment.IsDevelopment())
 {
