@@ -85,7 +85,7 @@ public class WebhookSender : IWebhookSender
 
                 await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
                 var buffer = new byte[_options.MaxResponseBytes];
-                await stream.ReadAsync(buffer.AsMemory(0, _options.MaxResponseBytes), cancellationToken);
+                await stream.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, cancellationToken);
 
                 return response.IsSuccessStatusCode
                     ? new WebhookSendResult(true, (int)response.StatusCode, null)

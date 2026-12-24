@@ -34,3 +34,4 @@ devmail/
 ## NuGet
 *.nupkg
 .nuget/
+artifacts/

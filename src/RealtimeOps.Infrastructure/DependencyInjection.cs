@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -41,7 +42,10 @@ public static class DependencyInjection
             .AddSignInManager<SignInManager<ApplicationUser>>()
             .AddDefaultTokenProviders();
 
-        services.AddDataProtection();
+        // Web encrypts webhook secrets and Api decrypts them, so both need the same keys and name.
+        var dataProtection = services.AddDataProtection().SetApplicationName("RealtimeOps");
+        if (configuration["DataProtection:KeyPath"] is { Length: > 0 } keyPath)
+            dataProtection.PersistKeysToFileSystem(new DirectoryInfo(keyPath));
 
         services.Configure<Outbox.OutboxOptions>(configuration.GetSection("Outbox"));
         services.Configure<EscalationOptions>(configuration.GetSection("Escalation"));
@@ -65,13 +69,19 @@ public static class DependencyInjection
 
         services.AddHttpClient();
 
-        services.AddHostedService<OutboxProcessorBackgroundService>();
         services.AddHostedService<EscalationBackgroundService>();
-        services.AddHostedService<NotificationDeliveryProcessor>();
         services.AddHostedService<PresenceExpiryBackgroundService>();
 
         services.AddHealthChecks().AddDbContextCheck<AppDbContext>("postgres");
 
+        return services;
+    }
+
+    /// <summary>Only for the process that hosts the SignalR hub, because these workers broadcast through it.</summary>
+    public static IServiceCollection AddDeliveryWorkers(this IServiceCollection services)
+    {
+        services.AddHostedService<OutboxProcessorBackgroundService>();
+        services.AddHostedService<NotificationDeliveryProcessor>();
         return services;
     }
 }

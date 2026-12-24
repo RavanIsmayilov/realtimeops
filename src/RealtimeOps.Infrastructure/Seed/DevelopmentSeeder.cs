@@ -79,7 +79,9 @@ public class DevelopmentSeeder
             new[] { WorkspaceRole.Administrator, WorkspaceRole.Owner }, Array.Empty<Guid>(), EscalationRepeatPolicy.RepeatUntilAcknowledged);
         _db.EscalationPolicies.Add(escalationPolicy);
 
-        var pastIncident = Incident.Create(workspace.Id, "INC-2026-000001", "Checkout latency spike during flash sale",
+        var numbers = new IncidentNumberCounter(workspace.Id, 2026);
+        _db.IncidentNumberCounters.Add(numbers);
+        var pastIncident = Incident.Create(workspace.Id, $"INC-2026-{numbers.Increment():000000}", "Checkout latency spike during flash sale",
             "Checkout response times exceeded 4s for roughly 20 minutes during a promotional event.",
             IncidentSeverity.SEV2, owner.Id, "Automated alert (latency)", new[] { checkoutService.Id }, DateTimeOffset.UtcNow.AddDays(-6));
         pastIncident.AddResponder(commander.Id, ResponderRole.IncidentCommander);
@@ -92,7 +94,7 @@ public class DevelopmentSeeder
         pastIncident.ChangeStatus(IncidentStatus.Closed, commander.Id, finalSummary: "Root cause was insufficient autoscaling headroom; capacity policy updated.");
         _db.Incidents.Add(pastIncident);
 
-        var activeIncident = Incident.Create(workspace.Id, "INC-2026-000002", "API Gateway elevated 5xx errors",
+        var activeIncident = Incident.Create(workspace.Id, $"INC-2026-{numbers.Increment():000000}", "API Gateway elevated 5xx errors",
             "Gateway is returning intermittent 502s for the EU region.", IncidentSeverity.SEV1, commander.Id,
             "PagerDuty alert", new[] { apiGateway.Id }, DateTimeOffset.UtcNow.AddMinutes(-40));
         activeIncident.AddResponder(commander.Id, ResponderRole.IncidentCommander);

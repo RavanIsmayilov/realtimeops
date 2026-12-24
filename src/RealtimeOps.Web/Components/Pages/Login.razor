@@ -1,6 +1,7 @@
 @page "/login"
 @layout Layout.AuthLayout
 @attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
 @inject SignInManager<ApplicationUser> SignInManager
 @inject NavigationManager Navigation
 @using Microsoft.AspNetCore.Identity
@@ -10,16 +11,16 @@
     <h1>Sign in</h1>
     <p class="auth-subtitle">Coordinate incidents with your team in real time.</p>
 
-    <EditForm Model="_model" OnValidSubmit="HandleLogin">
+    <EditForm Model="Input" OnValidSubmit="HandleLogin" FormName="login">
         <DataAnnotationsValidator />
 
         <div class="form-field">
             <label for="email">Email</label>
-            <InputText id="email" @bind-Value="_model.Email" />
+            <InputText id="email" @bind-Value="Input.Email" />
         </div>
         <div class="form-field">
             <label for="password">Password</label>
-            <InputText id="password" type="password" @bind-Value="_model.Password" />
+            <InputText id="password" type="password" @bind-Value="Input.Password" />
         </div>
 
         @if (!string.IsNullOrEmpty(_error))
@@ -27,7 +28,7 @@
             <p class="form-error">@_error</p>
         }
 
-        <button type="submit" class="btn btn-primary" disabled="@_busy">Sign in</button>
+        <button type="submit" class="btn btn-primary">Sign in</button>
     </EditForm>
 
     <p class="auth-footer">No account? <a href="/register">Create one</a></p>
@@ -36,21 +37,21 @@
 @code {
     [SupplyParameterFromQuery] public string? ReturnUrl { get; set; }
 
-    private readonly LoginModel _model = new();
+    [SupplyParameterFromForm] private LoginModel Input { get; set; } = default!;
+
     private string? _error;
-    private bool _busy;
+
+    protected override void OnInitialized() => Input ??= new();
 
     private async Task HandleLogin()
     {
-        _busy = true;
-        _error = null;
-
-        var result = await SignInManager.PasswordSignInAsync(_model.Email, _model.Password, isPersistent: true, lockoutOnFailure: true);
-        _busy = false;
+        var result = await SignInManager.PasswordSignInAsync(Input.Email, Input.Password, isPersistent: true, lockoutOnFailure: true);
 
         if (result.Succeeded)
         {
-            Navigation.NavigateTo(string.IsNullOrEmpty(ReturnUrl) ? "/" : ReturnUrl, forceLoad: true);
+            // Only paths of this site, so that a link cannot send people to another one after they sign in.
+            var isLocal = ReturnUrl is ['/', not ('/' or '\\'), ..];
+            Navigation.NavigateTo(isLocal ? ReturnUrl! : "/", forceLoad: true);
         }
         else if (result.IsNotAllowed)
         {
