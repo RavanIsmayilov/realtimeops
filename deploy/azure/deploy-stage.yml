@@ -1,0 +1,55 @@
+parameters:
+  - name: name
+    type: string
+  - name: environment
+    type: string
+  - name: apiUrl
+    type: string
+  - name: webUrl
+    type: string
+
+stages:
+  - stage: ${{ parameters.name }}
+    # Never deploy a pull request or another branch, also when someone starts the pipeline by hand.
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - deployment: Deploy
+        environment:
+          name: ${{ parameters.environment }}
+          resourceType: VirtualMachine
+        strategy:
+          # One server after the other, so that the rest keeps working.
+          rolling:
+            maxParallel: 1
+            deploy:
+              steps:
+                - download: current
+                  artifact: release
+                - task: PowerShell@2
+                  displayName: Install the release
+                  inputs:
+                    filePath: $(Pipeline.Workspace)/release/deploy/windows/Deploy-Release.ps1
+                    arguments: >-
+                      -Version $(Build.BuildNumber)
+                      -Package "$(Pipeline.Workspace)/release/artifacts/realtimeops-$(Build.BuildNumber).zip"
+            on:
+              failure:
+                steps:
+                  - task: PowerShell@2
+                    displayName: Show why it failed
+                    inputs:
+                      filePath: $(Pipeline.Workspace)/release/deploy/windows/Get-ServerReport.ps1
+      - job: Smoke
+        dependsOn: Deploy
+        pool:
+          vmImage: windows-2025
+        steps:
+          - checkout: none
+          - download: current
+            artifact: release
+          - task: PowerShell@2
+            displayName: Smoke test
+            inputs:
+              filePath: $(Pipeline.Workspace)/release/scripts/Test-Smoke.ps1
+              arguments: -ApiUrl ${{ parameters.apiUrl }} -WebUrl ${{ parameters.webUrl }}
+              pwsh: true

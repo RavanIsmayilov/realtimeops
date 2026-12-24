@@ -1,5 +1,7 @@
 # RealtimeOps
 
+[![CI](https://github.com/RavanIsmayilov/realtimeops/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/RavanIsmayilov/realtimeops/actions/workflows/ci.yml)
+
 RealtimeOps is a real-time incident coordination platform for engineering teams. A monitoring tool tells you *that* something broke; RealtimeOps is where the team actually works the problem — creating the incident, pulling in responders, assigning tasks, running a runbook, keeping a timeline, chatting in an incident room, and escalating if nobody's acknowledged it yet.
 
 ## What it does
@@ -81,7 +83,7 @@ src/
 
 ### Stack
 
-C# / .NET 8, ASP.NET Core, Blazor Web App (Interactive Server), SignalR, EF Core + Npgsql, ASP.NET Core Identity, JWT for the API, cookies for the Blazor app, FluentValidation, Serilog, Swashbuckle/OpenAPI, the built-in ASP.NET Core rate limiter, `System.Text.Json`.
+C# / .NET 10, ASP.NET Core, Blazor Web App (Interactive Server), SignalR, EF Core + Npgsql, ASP.NET Core Identity, JWT for the API, cookies for the Blazor app, FluentValidation, Serilog, Swashbuckle/OpenAPI, the built-in ASP.NET Core rate limiter, `System.Text.Json`.
 
 ## Incident lifecycle
 
@@ -109,7 +111,7 @@ stateDiagram-v2
 
 Resolving needs a resolution summary, closing needs a final summary, cancelling needs a reason. Every transition goes through this state machine and gets written to the timeline. Rolling back from Monitoring or Resolved into an earlier active state is allowed (that's a "reopen") and shows up in the timeline as `IncidentReopened`.
 
-Incident numbers (`INC-2026-000001`) are per-workspace, per-year. Allocating one happens inside a transaction that locks the workspace/year counter row (`SELECT ... FOR UPDATE`) before bumping it, so two people creating incidents at the same time in the same workspace can't collide, and different workspaces/years never block each other since they're locking different rows.
+Incident numbers (`INC-2026-000001`) are per-workspace, per-year. Allocating one happens inside a transaction that locks the workspace/year counter row in the same statement that raises it, so two people creating incidents at the same time in the same workspace can't collide, and different workspaces/years never block each other since they're locking different rows.
 
 ## Real-time sync
 
@@ -191,9 +193,9 @@ Api hands out JWTs (`/api/v1/auth/login`) for programmatic/Swagger access. Web a
 
 1. Spin up Postgres and create a database/role (see `.env.example`).
 2. Copy `appsettings.Development.json.example` to `appsettings.Development.json` in both `RealtimeOps.Api` and `RealtimeOps.Web`, and fill in the connection string plus a `Jwt:SigningKey` (32+ chars). Both projects need **the same** signing key, since Web mints its own token to talk to Api's hub.
-3. Generate and apply the migration:
+3. Create the tables:
    ```
-   dotnet ef migrations add InitialCreate --project src/RealtimeOps.Infrastructure --startup-project src/RealtimeOps.Api
+   dotnet tool restore
    dotnet ef database update --project src/RealtimeOps.Infrastructure --startup-project src/RealtimeOps.Api
    ```
 4. Seed some fictional data (nothing is created automatically otherwise):
@@ -216,6 +218,12 @@ Api serves Swagger at `/swagger` in Development, and health/readiness at `/api/v
 4. Walk the status through `Investigating → Identified → Monitoring → Resolved` (with a resolution summary) and then `Closed` (with a final summary).
 5. Open the post-incident review for it, fill in the analysis, add a corrective action, convert it to a task.
 
+## Running it on a Windows server
+
+`deploy/windows` has PowerShell scripts that prepare IIS, install a release, go back to the old one when the new one isn't healthy, and show why a site doesn't work. `azure-pipelines.yml` uses the same scripts to deploy to test and, after an approval, to production. See [docs/windows-server.md](docs/windows-server.md).
+
+GitHub Actions runs all of it on a Windows server with IIS on every push, including a broken release that has to be rolled back.
+
 ## A few notes on how it's built
 
 - Web calling Application in-process while SignalR stays cross-process is a deliberate split — keeps page loads fast without a second HTTP hop, but keeps one real hub everyone connects to.
@@ -229,4 +237,3 @@ Api serves Swagger at `/swagger` in Development, and health/readiness at `/api/v
 - Presence lives in memory per process, so without a backplane, "who's online" only reflects people connected to that same instance.
 - Not every single button click in the Blazor UI surfaces a permission/validation error as a toast — the initial page load path is covered, individual actions less consistently.
 - Root cause is always a human-written field. Nothing here infers it.
-- Migrations aren't checked into the repo — generate `InitialCreate` locally as shown above.
